@@ -129,7 +129,8 @@ def child_card(db: Session, ctx: AppContext, child: Child, with_report: bool = F
     pol = current_policy(db, child.id)
     body = json.loads(pol.body_json) if pol else default_policy_body(child.birth_year)
     alerts = db.scalar(select(func.count()).select_from(IntegrityAlert)
-                       .where(IntegrityAlert.child_id == child.id, IntegrityAlert.ts > time.time() - 86400)) or 0
+                       .where(IntegrityAlert.child_id == child.id, IntegrityAlert.kind == "clock_jump",
+                              IntegrityAlert.ts > time.time() - 86400)) or 0  # dải "cảnh báo đồng hồ"
     card = {"id": child.id, "nickname": nick(ctx, child), "avatar": child.avatar_key, "devices": devs,
             "pending": pending, "policy_version": pol.version if pol else 0, "alerts": alerts,
             "age": datetime.now().year - child.birth_year, "group": AGE_GROUP[age_mode(child.birth_year)],

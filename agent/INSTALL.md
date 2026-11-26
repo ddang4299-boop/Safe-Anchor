@@ -25,7 +25,7 @@ Nếu cổng 53 bận: `--dns-port 15353` rồi `nslookup -port=15353 ...` (cổ
 powershell -ExecutionPolicy Bypass -File agent\install.ps1 -Server https://IP:8443 -Code K7QM-2XPA `
   -CaFile certs\ca.crt -PinSha256 <giá trị in bởi tools\gen_lab_ca.py> -ManageNetwork
 ```
-Script làm: ACL `%ProgramData%\OGK` (SID SYSTEM + Administrators) → lưu DNS gốc làm upstream → ghép đôi →
+Script làm: ACL `%ProgramData%\OGK` (SID SYSTEM + Administrators) → đặt upstream = resolver gia đình 1.1.1.3, 1.0.0.3 (đổi bằng `-Upstream`) → ghép đôi →
 cài dịch vụ `OGKAgent` (LocalSystem, tự khởi động) → recovery `restart/5000 ×3, reset 86400` →
 (tùy chọn) DNS card mạng = 127.0.0.1, firewall 53/853/DoH-IP, policy trình duyệt tắt DoH → Tray tự chạy khi đăng nhập (HKLM Run).
 

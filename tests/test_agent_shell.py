@@ -113,6 +113,18 @@ def test_complement_ranges_excludes_upstreams():
     assert any("remoteport=53" in c and "8.8.8.9-" in c for c in cmds)
 
 
+def test_default_upstreams_do_not_exempt_public_resolvers():
+    """M3 lỗ 1: firewall phải chừa upstream; mặc định là resolver gia đình nên 1.1.1.1, 8.8.8.8 bị chặn."""
+    from agent.config import AgentConfig
+    ups = AgentConfig().upstreams
+    assert "1.1.1.1" not in ups and "8.8.8.8" not in ups
+    cmds = [" ".join(c) for c in build_firewall_commands(ups)]
+    doh = next(c for c in cmds if "DoH-IP-443" in c and "remoteip=" in c)
+    assert "1.1.1.1" in doh and "8.8.8.8" in doh
+    dns53 = next(c for c in cmds if "DNS-53-UDP" in c and "remoteip=" in c)
+    assert "1.0.0.4-1.1.1.2" in dns53 and "1.1.1.4-127.0.0.0" in dns53  # 1.1.1.1, 8.8.8.8 trong dải chặn
+
+
 def test_tray_watchdog_relaunches_then_suspends():
     w = TrayWatchdog()
     w.contact(0)

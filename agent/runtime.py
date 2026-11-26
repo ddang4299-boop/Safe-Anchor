@@ -27,7 +27,7 @@ from .app_control import AppController, AppRules
 from .clock import TrustedClock
 from .config import ROOT, AgentConfig
 from .core import DEFAULT_POLICY, Action, AgentCore
-from .dns_proxy import DnsProxy, Upstream, flush_windows_dns_cache
+from .dns_proxy import DnsProxy, Upstream, flush_windows_dns_cache, probe_udp
 from .domain_rules import DnsPolicyEngine, registrable_domain
 from .ipc import IpcDispatcher, NamedPipeServer, ensure_token, start_tcp_server
 from .local_cache import LocalCache
@@ -240,7 +240,10 @@ class AgentRuntime:
         while not stop.is_set():
             try:
                 procs = await loop.run_in_executor(None, app_control.list_processes)
-                res = self.apps.scan(procs, self.core.exhausted)
+                # Băm SHA-256 exe mới (lượt đầu ~1,4 GB / ~2 s) ở luồng phụ: chạy trên luồng asyncio thì
+                # DNS, IPC, heartbeat đứng hình suốt lúc băm. Chỉ app_loop gọi scan, await xong mới gọi
+                # lần sau => không có hai lượt song song, không cần khóa.
+                res = await loop.run_in_executor(None, self.apps.scan, procs, self.core.exhausted)
                 self.core.set_running_categories(res.running_categories)
                 for p in res.started:
                     self.queue_event("app_start", p.name)
@@ -264,6 +267,23 @@ class AgentRuntime:
             self.cache.set("core_snapshot", self.core.snapshot())
             await asyncio.sleep(10)
 
+    async def check_dns_udp(self) -> bool:
+        """Lưới an toàn: tự hỏi DNS proxy qua UDP; không trả lời thì mở lại socket UDP và báo phụ huynh.
+        Trả về True nếu đã phải mở lại."""
+        if self.dns is None or self.dns._udp_transport is None:
+            return False
+        loop = asyncio.get_running_loop()
+        host = "127.0.0.1" if self.dns.host in ("0.0.0.0", "") else self.dns.host
+        if await loop.run_in_executor(None, probe_udp, (host, self.dns.port)):
+            return False
+        log.error("DNS proxy UDP không trả lời tự kiểm — mở lại socket UDP")
+        try:
+            await self.dns.restart_udp()
+        except OSError:
+            log.exception("Mở lại DNS proxy UDP thất bại")
+        self._integrity.append({"kind": "dns_udp_restarted", "ts": time.time()})
+        return True
+
     async def guard_loop(self, stop: asyncio.Event) -> None:
         loop = asyncio.get_running_loop()
         while not stop.is_set():
@@ -271,6 +291,7 @@ class AgentRuntime:
                 fixed = await loop.run_in_executor(None, netguard.ensure_dns_loopback)
                 for f in fixed:  # trẻ tự đổi DNS card mạng (vd 8.8.8.8) => đặt lại + báo phụ huynh
                     self._integrity.append({"kind": "dns_changed", "detail": f, "ts": time.time()})
+            await self.check_dns_udp()
             if self.service_mode:
                 mono = time.monotonic()
                 decision = self.tray_watchdog.decide(mono, winsys.active_console_session() is not None)

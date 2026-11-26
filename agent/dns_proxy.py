@@ -28,7 +28,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import socket
 import struct
+import sys
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -199,6 +201,37 @@ class Upstream:
 # ---- Proxy ------------------------------------------------------------------------------
 EventCallback = Callable[[str, w.Question, DnsDecision], None]
 
+SIO_UDP_CONNRESET = 0x9800000C  # mswsock.h: _WSAIOW(IOC_VENDOR, 12)
+
+
+def disable_udp_connreset(sock) -> None:
+    """Windows mặc định biến ICMP "port unreachable" (gói trả lời tới cổng client đã đóng) thành lỗi
+    WSAECONNRESET 10054 ở lần đọc kế tiếp của socket UDP SERVER. Với ProactorEventLoop, vài lỗi dồn lại
+    làm vòng đọc UDP dừng hẳn => DNS im lặng tới khi khởi động lại agent (đo ở M5). Tắt hành vi đó."""
+    import ctypes
+    from ctypes import wintypes
+    f = ctypes.windll.ws2_32.WSAIoctl
+    f.argtypes = [ctypes.c_size_t, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                  wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p, ctypes.c_void_p]
+    off, ret = wintypes.DWORD(0), wintypes.DWORD(0)  # FALSE = tắt
+    if f(sock.fileno(), SIO_UDP_CONNRESET, ctypes.byref(off), 4, None, 0, ctypes.byref(ret), None, None) != 0:
+        raise OSError(ctypes.windll.ws2_32.WSAGetLastError(), "WSAIoctl SIO_UDP_CONNRESET thất bại")
+
+
+def probe_udp(addr: tuple[str, int], timeout: float = 2.0) -> bool:
+    """Tự kiểm DNS proxy qua UDP mà không cần upstream và không sinh sự kiện: gửi header 12 byte khai
+    1 câu hỏi nhưng không có câu hỏi -> proxy trả FORMERR ngay. Có trả lời đúng ID = UDP còn sống."""
+    qid = struct.unpack("!H", os.urandom(2))[0]
+    probe = struct.pack("!HHHHHH", qid, 0x0100, 1, 0, 0, 0)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(timeout)
+        try:
+            s.sendto(probe, addr)
+            data = s.recvfrom(512)[0]
+        except OSError:  # gồm socket.timeout và ConnectionResetError (cổng đóng)
+            return False
+    return len(data) >= 2 and struct.unpack("!H", data[:2])[0] == qid
+
 
 class DnsProxy:
     def __init__(self, engine_provider: Callable[[], DnsPolicyEngine], upstream: Upstream,
@@ -211,6 +244,7 @@ class DnsProxy:
         self.on_event = on_event or (lambda kind, q, d: None)
         self.cache = cache or DnsCache()
         self._udp_transport = None
+        self._udp_protocol = None
         self._tcp_server = None
         self._tasks: set[asyncio.Task] = set()
         self.latencies_ms: list[float] = []  # phục vụ đo M4 (giữ 1000 mẫu gần nhất)
@@ -218,7 +252,6 @@ class DnsProxy:
 
     # -- vòng đời --
     async def start(self) -> None:
-        loop = asyncio.get_running_loop()
         proxy = self
 
         class _UDPServer(asyncio.DatagramProtocol):
@@ -235,11 +268,30 @@ class DnsProxy:
                 # Windows: ICMP port unreachable của client cũ có thể dội về dạng lỗi 10054.
                 log.debug("UDP error_received: %r", exc)
 
-        await loop.create_datagram_endpoint(_UDPServer, local_addr=(self.host, self.port))
+        self._udp_protocol = _UDPServer
+        await self._open_udp()
         if self.port == 0:  # cổng ngẫu nhiên (test): lấy cổng thật OS cấp cho UDP rồi mở TCP cùng cổng
             self.port = self._udp_transport.get_extra_info("sockname")[1]
         self._tcp_server = await asyncio.start_server(self._serve_tcp, self.host, self.port)
         log.info("DNS proxy lắng nghe %s:%s (UDP+TCP)", self.host, self.port)
+
+    async def _open_udp(self) -> None:
+        loop = asyncio.get_running_loop()
+        await loop.create_datagram_endpoint(self._udp_protocol, local_addr=(self.host, self.port))
+        if sys.platform == "win32":
+            try:
+                disable_udp_connreset(self._udp_transport.get_extra_info("socket"))
+            except OSError as exc:  # không tắt được thì vẫn chạy; guard_loop sẽ tự kiểm và mở lại UDP
+                log.warning("Không tắt được SIO_UDP_CONNRESET: %s", exc)
+
+    async def restart_udp(self) -> None:
+        """Đóng và mở lại socket UDP cùng địa chỉ (lưới an toàn khi tự kiểm thấy UDP không trả lời)."""
+        if self._udp_transport is not None:
+            self._udp_transport.close()
+            self._udp_transport = None
+            await asyncio.sleep(0)  # cho transport đóng hẳn trước khi bind lại cổng
+        await self._open_udp()
+        log.warning("Đã mở lại DNS proxy UDP %s:%s", self.host, self.port)
 
     async def start_on_free_port(self) -> int:
         """Cho test: chọn cổng trống chung cho cả UDP và TCP."""

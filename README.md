@@ -15,7 +15,7 @@ Chỉ dùng cho **con/người được giám hộ dưới 18 tuổi** trên thi
 ```powershell
 py -3.14 -m venv .venv                      # Python 3.11+ đều được
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\.venv\Scripts\python.exe -m pytest        # 81 test
+.\.venv\Scripts\python.exe -m pytest        # 100 test
 powershell -ExecutionPolicy Bypass -File .\run_demo.ps1
 ```
 `run_demo.ps1` tạo dữ liệu mẫu, mở server `:8000`, ghép đôi agent với bé Bin, chạy agent (DNS `127.0.0.1:53`) và OGK Kids, rồi mở dashboard.
@@ -39,7 +39,7 @@ HTTPS cho phòng lab: `python tools/gen_lab_ca.py --ip <IP server>` rồi `pytho
 /server       FastAPI: main, models, security, signing, policy_service, access (chống IDOR), reports,
               audit, jobs (xóa 90 ngày), seed, routers/{agent_api, auth, dashboard, kid}
 /dashboard    templates Jinja2 + static (safeanchor.css cho phụ huynh, ogk.css cho trang trẻ, HTMX, Chart.js, font Plus Jakarta Sans/Inter/Nunito, brand/ + mascot SVG)
-/tests        81 test: unit (DNS, đồng hồ, lịch, core, SHA-256, chữ ký, IPC...) + tích hợp (proxy thật, server)
+/tests        100 test: unit (DNS, đồng hồ, lịch, core, SHA-256, chữ ký, IPC...) + tích hợp (proxy thật, server)
 /tools        measure_dns, measure_resources, measure_policy_latency, gen_lab_ca, hash_exe, gen_data, gen_mascots
 /data         categories.csv (237 mục, 6 nhóm), test_domains.csv (50 cần chặn + 20 giáo dục + ...)
 /docs         BACKEND_AND_NETWORK_GUIDE (ôn bảo vệ), DECISIONS, PRIVACY, THREATMODEL, AI_USAGE

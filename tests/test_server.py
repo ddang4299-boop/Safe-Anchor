@@ -418,3 +418,18 @@ def test_kid_page_mounts_3d_mascot_with_self_hosted_three(client):
         js = client.get(path)
         assert js.status_code == 200 and "javascript" in js.headers["content-type"]
     assert "cdn" not in client.get("/static/js/mascot3d.js").text.lower()   # không tải gì từ Internet
+
+
+def test_clock_alert_banner_counts_only_clock_jumps(client):
+    """Dải "cảnh báo đồng hồ" chỉ đếm clock_jump; đổi DNS, Tray không chạy... hiện ở danh sách riêng."""
+    _, cid = make_parent(client, "a@x.vn")
+    login(client, "a@x.vn")
+    from server import db as dbmod
+    from server.models import IntegrityAlert
+    with dbmod.SessionLocal() as db:
+        for kind in ("clock_jump", "dns_changed", "dns_udp_restarted", "tray_unavailable"):
+            db.add(IntegrityAlert(device_id="d", child_id=cid, ts=time.time() - 60, kind=kind))
+        db.commit()
+    page = client.get(f"/children/{cid}").text
+    assert "Có 1 cảnh báo đồng hồ" in page
+    assert "dns_udp_restarted" in page  # vẫn hiện trong danh sách cảnh báo toàn vẹn

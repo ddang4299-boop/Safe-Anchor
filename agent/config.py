@@ -27,9 +27,10 @@ class AgentConfig:
     dns_enabled: bool = True
     dns_host: str = "127.0.0.1"
     dns_port: int = 53
-    # Upstream: lấy từ DNS gốc của card mạng lúc cài đặt. Khuyến nghị resolver "gia đình" (vd 1.1.1.3)
-    # để kể cả khi trẻ hỏi thẳng upstream thì nội dung người lớn vẫn bị lọc ở tầng thứ hai.
-    upstreams: list = field(default_factory=lambda: ["1.1.1.1", "8.8.8.8"])
+    # Upstream mặc định: resolver "gia đình" của Cloudflare (1.1.1.3 / 1.0.0.3). Luật firewall buộc phải
+    # chừa upstream ra cổng 53/443; dùng resolver gia đình thì 1.1.1.1, 8.8.8.8 KHÔNG còn được chừa
+    # (bị chặn như mọi DNS/DoH khác), còn chính chỗ chừa thì đã lọc nội dung người lớn ở tầng thứ hai (M3).
+    upstreams: list = field(default_factory=lambda: ["1.1.1.3", "1.0.0.3"])
     ca_file: str | None = None  # CA phòng lab: chỉ tin CA này (ghim CA)
     pin_sha256: str | None = None  # SHA-256 chứng chỉ server (ghim lá)
     enforce: bool = False  # True: thật sự kết thúc tiến trình + khóa phiên (dịch vụ thật bật True)

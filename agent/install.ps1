@@ -6,6 +6,7 @@ param(
   [Parameter(Mandatory=$true)][string]$Code,
   [string]$CaFile = "",
   [string]$PinSha256 = "",
+  [string[]]$Upstream = @("1.1.1.3", "1.0.0.3"),  # resolver lọc cho gia đình (Cloudflare)
   [switch]$ManageNetwork
 )
 $ErrorActionPreference = "Stop"
@@ -18,11 +19,10 @@ Write-Host "1) Tạo $Data và đặt ACL chỉ SYSTEM (S-1-5-18) + Administrato
 New-Item -ItemType Directory -Force $Data | Out-Null
 icacls $Data /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
 
-Write-Host "2) Lưu DNS gốc của card mạng làm upstream"
-$orig = (Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses } |
-         ForEach-Object { $_.ServerAddresses } | Where-Object { $_ -ne "127.0.0.1" } | Select-Object -Unique)
-if (-not $orig) { $orig = @("1.1.1.3", "1.0.0.3") }   # resolver lọc cho gia đình
-$cfg = @{ server_url = $Server; upstreams = @($orig); enforce = $true; manage_network = [bool]$ManageNetwork;
+# Upstream là IP DUY NHẤT được luật firewall chừa ra cổng 53/443. Không lấy DNS gốc của card mạng (thường là
+# 8.8.8.8 hay router): trẻ sẽ hỏi thẳng IP đó để vượt agent (M3). Resolver gia đình thì chỗ chừa vẫn được lọc.
+Write-Host "2) Upstream DNS của agent: $($Upstream -join ', ')"
+$cfg = @{ server_url = $Server; upstreams = @($Upstream); enforce = $true; manage_network = [bool]$ManageNetwork;
           ca_file = $(if ($CaFile) { (Resolve-Path $CaFile).Path } else { $null });
           pin_sha256 = $(if ($PinSha256) { $PinSha256 } else { $null }) }
 $cfg | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $Data "config.json")

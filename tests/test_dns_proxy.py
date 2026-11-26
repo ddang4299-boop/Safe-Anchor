@@ -1,11 +1,14 @@
 """Tích hợp: DNS proxy thật trên cổng ngẫu nhiên + upstream giả (UDP và TCP)."""
 import asyncio
+import socket
 import struct
+import sys
+import time
 
 import pytest
 
 from agent import dns_wire as w
-from agent.dns_proxy import DnsCache, DnsProxy, Upstream, tcp_exchange, udp_exchange
+from agent.dns_proxy import DnsCache, DnsProxy, Upstream, probe_udp, tcp_exchange, udp_exchange
 from agent.domain_rules import CategoryMap, DnsPolicyEngine, DomainSet
 
 
@@ -145,3 +148,32 @@ def test_cache_ttl_expiry():
     assert w.parse_message(c.get(q.questions[0], 5)).answers[0].ttl == 6
     now[0] = 11
     assert c.get(q.questions[0], 5) is None
+
+
+# ------------------------------------------------------------------ M5: DNS UDP không được "chết"
+@pytest.mark.skipif(sys.platform != "win32", reason="SIO_UDP_CONNRESET là hành vi riêng của Windows")
+async def test_udp_survives_clients_that_gave_up(env):
+    """Tái hiện M5: client gửi rồi đóng socket, agent trả lời muộn (vòng lặp bận) => Windows báo ICMP
+    port unreachable dạng lỗi 10054. Chưa tắt SIO_UDP_CONNRESET thì vòng đọc UDP dừng hẳn."""
+    proxy, _, _ = env
+    for i in range(10):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.sendto(w.build_query("blocked.example", w.TYPE_A, i), ("127.0.0.1", proxy.port))
+        s.close()
+    time.sleep(0.5)            # vòng lặp asyncio bị chặn: trả lời tới sau khi client đã bỏ đi
+    await asyncio.sleep(0.3)   # trả lời dồn tới 10 cổng đã đóng
+    assert (await ask_udp(proxy, "blocked.example")).header.rcode == w.RCODE_NXDOMAIN
+    assert await asyncio.to_thread(probe_udp, ("127.0.0.1", proxy.port))
+
+
+async def test_probe_and_restart_udp(env):
+    proxy, _, _ = env
+    addr = ("127.0.0.1", proxy.port)
+    assert await asyncio.to_thread(probe_udp, addr)
+    await proxy.restart_udp()  # lưới an toàn của guard_loop: mở lại đúng cổng cũ
+    assert await asyncio.to_thread(probe_udp, addr)
+    assert (await ask_udp(proxy, "blocked.example")).header.rcode == w.RCODE_NXDOMAIN
+    proxy._udp_transport.close()
+    proxy._udp_transport = None
+    await asyncio.sleep(0.05)
+    assert not await asyncio.to_thread(probe_udp, addr, 0.5)
