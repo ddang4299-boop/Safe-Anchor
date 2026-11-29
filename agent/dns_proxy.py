@@ -5,7 +5,7 @@ Yêu cầu đề: F2 (BẮT BUỘC: proxy 127.0.0.1:53, chặn tên miền + tê
 ID, SERVFAIL khi upstream lỗi, xử lý đồng thời bằng asyncio, SafeSearch CNAME),
 M1 (luồng gói tin), M4 (độ trễ p50/p95).
 
-Luồng xử lý một truy vấn (xem docs/BACKEND_AND_NETWORK_GUIDE.md §1):
+Luồng xử lý một truy vấn:
 
   trình duyệt -> stub resolver Windows (Dnscache) -> UDP 127.0.0.1:53 -> [DnsProxy.handle]
      1. parse_message()             : đọc gói, lỗi định dạng -> FORMERR

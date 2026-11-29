@@ -7,4 +7,4 @@
 | 19/11/2026 | Claude (Claude Code) | Dựng nền toàn bộ: agent (DNS proxy, core, IPC...), server, dashboard, Tray, 81 test, tài liệu `docs/*` | Sinh mã + tài liệu | *(nhóm điền: đã đọc module nào, chạy test nào, sửa gì, thử trên máy thật ra sao)* |
 | | | | | |
 
-Cam kết: mỗi thành viên đọc hiểu và tự giải thích được phần mình phụ trách (xem `docs/BACKEND_AND_NETWORK_GUIDE.md` §5). Phần nào không giải thích được thì nhóm viết lại hoặc bỏ.
+Cam kết: mỗi thành viên đọc hiểu và tự giải thích được phần mình phụ trách. Phần nào không giải thích được thì nhóm viết lại hoặc bỏ.

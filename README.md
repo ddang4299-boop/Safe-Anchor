@@ -42,7 +42,7 @@ HTTPS cho phòng lab: `python tools/gen_lab_ca.py --ip <IP server>` rồi `pytho
 /tests        100 test: unit (DNS, đồng hồ, lịch, core, SHA-256, chữ ký, IPC...) + tích hợp (proxy thật, server)
 /tools        measure_dns, measure_resources, measure_policy_latency, gen_lab_ca, hash_exe, gen_data, gen_mascots
 /data         categories.csv (237 mục, 6 nhóm), test_domains.csv (50 cần chặn + 20 giáo dục + ...)
-/docs         BACKEND_AND_NETWORK_GUIDE (ôn bảo vệ), DECISIONS, PRIVACY, THREATMODEL, AI_USAGE
+/docs         DECISIONS, PRIVACY, THREATMODEL, AI_USAGE
 ```
 
 ## Biến môi trường (server)

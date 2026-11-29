@@ -18,3 +18,10 @@ dashboard/static/mascots/_preview.html
 # Ảnh mẫu bố cục (chụp website của bên thứ ba) và ảnh gốc mascot (nhân vật có bản quyền)
 /newlayout.png
 /mascot.jpg
+
+# Tài liệu hướng dẫn nội bộ, ảnh chụp màn hình, báo cáo tiến độ: giữ ở máy, không đưa lên repo
+/docs/screenshots/
+/docs/*.docx
+/docs/~$*
+/docs/BACKEND_AND_NETWORK_GUIDE.md
+/PROGRESS_REPORT*.md
