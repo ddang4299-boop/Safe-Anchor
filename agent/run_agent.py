@@ -40,6 +40,7 @@ def cmd_enroll(args) -> int:
 
     async def go():
         client = ServerClient(cfg, cache)
+        client.machine_secrets = Path(cfg.data_dir).resolve() == default_data_dir(True).resolve()
         try:
             data = await client.enroll(args.code)
             r = await client.call("GET", "/api/policy")
@@ -66,6 +67,8 @@ def cmd_run(args) -> int:
         cfg.dns_enabled = False
     if args.enforce:
         cfg.enforce = True
+    if cfg.enforce:
+        logging.warning("enforce=True: MÁY NÀY SẼ BỊ KHÓA THẬT khi hết giờ. Tắt: Ctrl+C; không kịp thì khởi động lại máy.")
     if args.upstream:
         cfg.upstreams = args.upstream
     rt = AgentRuntime(cfg, service_mode=False)

@@ -647,7 +647,9 @@ body.kid h3 { font: 900 1.1rem var(--round); }
 .medal { width: 112px; height: 112px; flex: none; animation: bob 3s ease-in-out infinite; }
 .medal.off { opacity: .4; filter: grayscale(1); animation: none; }
 @keyframes bob { 50% { transform: translateY(-4px) rotate(-3deg); } }
-.streak { display: flex; gap: 6px; margin-top: 10px; }
+.k-badge > div { min-width: 0; }
+.streak { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+@media (max-width: 480px) { .k-badge { flex-direction: column; text-align: center; } .k-badge h2, .streak { justify-content: center; } }   /* điện thoại: huy chương ở trên, đủ chỗ cho 7 sao một hàng */
 .streak i { width: 26px; height: 26px; border-radius: 9px; background: rgba(255, 255, 255, .8); display: grid; place-items: center; font-style: normal; font-size: .8rem; }
 .streak i.ok { background: none; } .streak i img { width: 30px; height: 30px; }
 

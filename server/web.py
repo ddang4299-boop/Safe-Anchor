@@ -63,6 +63,18 @@ templates.env.filters.update(mins=_mins, hm=_hm, when=when_text, cat_vi=lambda c
                              cat_label=lambda c: CATEGORY_PARENT.get(c, c), app_name=app_display)
 
 
+def asset(path: str) -> str:
+    """URL tệp tĩnh kèm ?v=<thời điểm sửa>: sửa CSS/JS là đổi URL, trình duyệt không dùng bản cũ trong cache."""
+    try:
+        v = int((DASHBOARD_DIR / "static" / path).stat().st_mtime)
+    except OSError:
+        return f"/static/{path}"
+    return f"/static/{path}?v={v}"
+
+
+templates.env.globals["asset"] = asset
+
+
 class LoginRequired(Exception):
     pass
 

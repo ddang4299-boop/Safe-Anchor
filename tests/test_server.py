@@ -410,7 +410,7 @@ def test_kid_page_mounts_3d_mascot_with_self_hosted_three(client):
     r = client.get(f"/kid/{tok}")
     page = r.text
     # sân khấu 3D + module tự host (CSP script-src 'self'), mascot SVG vẫn còn để dự phòng khi không có WebGL/JS
-    assert "data-m3d" in page and '<script type="module" src="/static/js/mascot3d.js">' in page
+    assert "data-m3d" in page and re.search(r'<script type="module" src="/static/js/mascot3d\.js\?v=\d+">', page)
     assert 'class="m m1"' in page
     assert "script-src 'self'" in r.headers.get("content-security-policy", "")
     # trình duyệt chỉ chạy ES module khi kiểu MIME là JavaScript (nosniff) — kể cả trên máy Windows map .js sai
@@ -433,3 +433,13 @@ def test_clock_alert_banner_counts_only_clock_jumps(client):
     page = client.get(f"/children/{cid}").text
     assert "Có 1 cảnh báo đồng hồ" in page
     assert "dns_udp_restarted" in page  # vẫn hiện trong danh sách cảnh báo toàn vẹn
+
+
+def test_child_page_title_is_clean(client):
+    """Lỗi cũ: cả bảng hồ sơ (kèm mã CSRF) bị chèn vào <title> và <head> của trang con."""
+    _, cid = make_parent(client, "a@x.vn")
+    login(client, "a@x.vn")
+    page = client.get(f"/children/{cid}").text
+    title = re.search(r"<title>(.*?)</title>", page, re.S).group(1)
+    assert "SafeAnchor" in title and "<" not in title and "csrf" not in title and len(title) < 80
+    assert page.count(f'id="hs-{cid}"') == 1                          # id trùng => bấm tên con mở nhầm bảng

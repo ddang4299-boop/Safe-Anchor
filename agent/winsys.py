@@ -31,15 +31,17 @@ SID_ADMINS = "S-1-5-32-544"
 
 
 # ------------------------------------------------------------------ DPAPI
-def protect(data: bytes) -> str:
+def protect(data: bytes, machine: bool = False) -> str:
     """Bọc bí mật (refresh token, khóa HMAC) bằng DPAPI phạm vi TÀI KHOẢN đang chạy.
+    machine=True: phạm vi MÁY, chỉ dùng lúc ghép đôi khi cài dịch vụ. Người ghép đôi là admin, người đọc là
+    SYSTEM: bọc theo tài khoản admin thì SYSTEM không giải mã được, lệnh "Mở khóa" không bao giờ tới máy.
     Dịch vụ chạy dưới SYSTEM => chỉ tiến trình SYSTEM giải mã được. Không phải ta tự giữ khóa:
     khóa chính do Windows quản lý (dẫn xuất từ bí mật của tài khoản/máy)."""
     import base64
     if not IS_WIN:
         return "plain:" + base64.b64encode(data).decode()  # chế độ dev trên Linux/macOS
     import win32crypt
-    blob = win32crypt.CryptProtectData(data, "OGK", None, None, None, 0)
+    blob = win32crypt.CryptProtectData(data, "OGK", None, None, None, 0x4 if machine else 0)  # 0x4 = CRYPTPROTECT_LOCAL_MACHINE
     return "dpapi:" + base64.b64encode(blob).decode()
 
 

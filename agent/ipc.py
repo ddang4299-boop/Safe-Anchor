@@ -208,8 +208,18 @@ class IpcClient:
     def _call_pipe(self, req: dict) -> dict:
         import win32file
         import win32pipe
-        h = win32file.CreateFile(PIPE_NAME, win32file.GENERIC_READ | win32file.GENERIC_WRITE, 0, None,
-                                 win32file.OPEN_EXISTING, 0, None)
+        import pywintypes
+
+        def connect():
+            return win32file.CreateFile(PIPE_NAME, win32file.GENERIC_READ | win32file.GENERIC_WRITE, 0, None,
+                                        win32file.OPEN_EXISTING, 0, None)
+        try:
+            h = connect()
+        except pywintypes.error as exc:
+            if exc.winerror != 231:  # ERROR_PIPE_BUSY: server vừa nhận client khác, chưa kịp mở instance mới
+                raise
+            win32pipe.WaitNamedPipe(PIPE_NAME, 500)
+            h = connect()
         try:
             win32pipe.SetNamedPipeHandleState(h, win32pipe.PIPE_READMODE_MESSAGE, None, None)
             win32file.WriteFile(h, json.dumps(req, ensure_ascii=False).encode())
@@ -221,7 +231,10 @@ class IpcClient:
     def _call_tcp(self, req: dict) -> dict:
         import socket
         tok = token_path(self.data_dir).read_text().strip() if self.data_dir and token_path(self.data_dir).exists() else ""
-        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
+        # Agent chưa chạy: Windows gửi lại SYN vài lần rồi mới báo "từ chối" (khoảng 2 giây, kể cả loopback). Tray
+        # gọi hàm này trên luồng giao diện nên chỉ chờ bắt tay 0,3 giây; trên loopback bắt tay mất chưa tới 1 ms.
+        with socket.create_connection(("127.0.0.1", self.port), timeout=0.3) as s:
+            s.settimeout(10)  # có lệnh phải đi tiếp lên server, agent chờ tối đa 8 giây
             s.sendall(json.dumps({**req, "token": tok}, ensure_ascii=False).encode() + b"\n")
             buf = b""
             while not buf.endswith(b"\n"):

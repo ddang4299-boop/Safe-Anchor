@@ -46,6 +46,23 @@ def test_safesearch_cname_targets():
     assert e.decide("forcesafesearch.google.com").action == "forward"
 
 
+def test_blocking_beats_safesearch():
+    """Lỗi thật: chặn YouTube (riêng / theo nhóm / hết ngân sách) mà vẫn được trả CNAME restrict.youtube.com."""
+    names = ("youtube.com", "www.youtube.com", "m.youtube.com")
+    cats = {"youtube.com": "entertainment"}
+    for kw, reason in (({"block": ["youtube.com"]}, "blocklist"),
+                       ({"categories": cats, "blocked_categories": ["entertainment"]}, "category"),
+                       ({"categories": cats, "exhausted": ["entertainment"]}, "budget")):
+        e = make_engine(**kw)
+        for n in names:
+            d = e.decide(n)
+            assert (d.action, d.reason) == ("block", reason), n
+    # phụ huynh mở riêng một trang trong nhóm đang chặn => được mở, nhưng vẫn phải qua SafeSearch
+    e = make_engine(categories=cats, blocked_categories=["entertainment"], allow=["youtube.com"])
+    assert e.decide("www.youtube.com").cname_target == "restrict.youtube.com"
+    assert make_engine(allow=["google.com"]).decide("www.google.com").action == "safesearch"
+
+
 def test_doh_endpoints_and_canary():
     e = make_engine()
     for name in ["dns.google", "cloudflare-dns.com", "mozilla.cloudflare-dns.com", "doh.opendns.com"]:

@@ -1,4 +1,4 @@
-{% from "_icons.html" import icon %}<!doctype html>
+{% from "_icons.html" import icon %}{% from "_theme.html" import theme_button %}<!doctype html>
 <html lang="vi">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -6,7 +6,8 @@
   <title>Đăng nhập · SafeAnchor</title>
   <link rel="icon" href="/static/brand/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
-  <link rel="stylesheet" href="/static/css/safeanchor.css">
+  <script src="{{ asset('js/theme.js') }}"></script>{# không defer: đặt sáng/tối trước khi vẽ #}
+  <link rel="stylesheet" href="{{ asset('css/safeanchor.css') }}">
 </head>
 <body class="parent auth-page">
 <main class="auth">
@@ -24,6 +25,7 @@
     <img class="auth-mascot" src="/static/brand/mascot.png" alt="Mascot SafeAnchor">
   </section>
   <section class="auth-form">
+    {{ theme_button() }}
     <div class="panel">
       <h2>Chào ba mẹ!</h2>
       <p class="muted">Đăng nhập để xem con dùng máy thế nào và trả lời các yêu cầu xin thêm giờ.</p>

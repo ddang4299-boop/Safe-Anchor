@@ -13,7 +13,7 @@
     </div>
     <div class="req-grid">
     {% for r in requests %}
-    <form class="req-card" hx-target="#requests" hx-swap="innerHTML">
+    <form class="req-card" data-req="{{ r.id }}" hx-target="#requests" hx-swap="innerHTML swap:260ms">
       <div class="rq-av avatar {{ r.avatar }}"><img src="/static/mascots/{{ r.avatar }}_encourage.svg" alt=""></div>
       <div class="rq-body">
         <div class="rq-what"><b>{{ r.child }}</b> xin thêm <b class="hl">{{ r.minutes }} phút</b><span class="when">{{ icon('clock') }}{{ r.created_at|hhmm }}</span></div>
@@ -30,8 +30,8 @@
         </details>
       </div>
       <div class="rq-act">
-        <button class="btn" hx-post="/requests/{{ r.id }}/approve">{{ icon('check') }}Đồng ý +{{ r.minutes }}p</button>
-        <button class="btn btn-outline" hx-post="/requests/{{ r.id }}/deny">{{ icon('coffee') }}Nhắc con nghỉ ngơi</button>
+        <button class="btn" data-leave="ok" hx-post="/requests/{{ r.id }}/approve">{{ icon('check') }}Đồng ý +{{ r.minutes }}p</button>
+        <button class="btn btn-outline" data-leave="no" hx-post="/requests/{{ r.id }}/deny">{{ icon('coffee') }}Nhắc con nghỉ ngơi</button>
       </div>
     </form>
     {% endfor %}

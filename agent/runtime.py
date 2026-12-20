@@ -38,6 +38,7 @@ log = logging.getLogger("ogk.runtime")
 
 DOMAIN_EVENT_INTERVAL = 600  # mỗi tên miền chỉ ghi 1 sự kiện domain_query / 10 phút (tối thiểu hóa dữ liệu)
 TOAST_INTERVAL = 30  # mỗi tên miền chỉ hiện toast "chưa mở" tối đa 1 lần / 30 giây
+STOP_TIMEOUT = 8  # giây chờ các vòng lặp dọn dẹp khi dừng (SCM chờ dịch vụ khoảng 20–30 giây)
 RELOCK_AFTER = 30  # đang LOCKED mà trẻ mở khóa màn hình: cho 30 giây đọc giải thích / xin thêm giờ rồi khóa lại
 
 
@@ -306,9 +307,11 @@ class AgentRuntime:
 
     async def run(self, stop: asyncio.Event) -> None:
         self.loop = asyncio.get_running_loop()
+        if self.service_mode:
+            self.client.rewrap_secrets()
         self._load_verifier()
         self._load_cached_policy()
-        tasks = [self.tick_loop(stop), self.app_loop(stop), self.persist_loop(stop), self.guard_loop(stop)]
+        loops = [self.tick_loop(stop), self.app_loop(stop), self.persist_loop(stop), self.guard_loop(stop)]
         if self.cfg.dns_enabled:
             self.dns = DnsProxy(lambda: self.engine, Upstream([(u, 53) for u in self.cfg.upstreams]),
                                 host=self.cfg.dns_host, port=self.cfg.dns_port, on_event=self.on_dns_event)
@@ -331,13 +334,23 @@ class AgentRuntime:
             tcp = await start_tcp_server(dispatcher, self.cfg.ipc_tcp_port, ensure_token(self.data_dir))
         if self.cache.get("enrollment"):
             from .ws_client import ws_loop
-            tasks += [self.sync.run(stop), ws_loop(self, stop)]
+            loops += [self.sync.run(stop), ws_loop(self, stop)]
         else:
             log.warning("Chưa ghép đôi: chạy 'python -m agent.run_agent enroll --code XXXX-XXXX' trước")
         log.info("OGK Agent đang chạy (enforce=%s, service=%s)", self.cfg.enforce, self.service_mode)
+        # Không chờ từng vòng lặp tự thấy cờ stop: ws_loop nằm chờ tin nhắn, guard_loop ngủ 30 giây => dịch vụ
+        # từng treo ở STOP_PENDING. Có lệnh dừng (hoặc một vòng lặp chết) là hủy tất cả.
+        tasks = [asyncio.create_task(c) for c in loops]
+        stopper = asyncio.create_task(stop.wait())
         try:
-            await asyncio.gather(*tasks)
+            done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
+            for t in done:
+                t.result()  # vòng lặp chết vì lỗi => ném tiếp để SCM thấy và khởi động lại dịch vụ
         finally:
+            stop.set()
+            for t in (*tasks, stopper):
+                t.cancel()
+            await asyncio.wait([*tasks, stopper], timeout=STOP_TIMEOUT)
             self.cache.set("core_snapshot", self.core.snapshot())
             if self.dns:
                 await self.dns.stop()

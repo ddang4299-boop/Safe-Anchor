@@ -27,6 +27,7 @@ import argparse
 import math
 import random
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -38,11 +39,14 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame, QGra
                                QGraphicsOpacityEffect, QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
                                QScrollArea, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget)
 
-from . import messages_vi as M
-from . import ui_kit as K
-from . import view_logic as V
-
 HERE = Path(__file__).resolve().parent
+if not __package__:  # chạy thẳng bằng đường dẫn tệp (mục Run của Windows, dịch vụ): tự thêm thư mục dự án
+    sys.path.insert(0, str(HERE.parent.parent))
+
+from agent.tray import messages_vi as M  # noqa: E402
+from agent.tray import ui_kit as K  # noqa: E402
+from agent.tray import view_logic as V  # noqa: E402
+
 ASSETS = HERE / "assets"
 
 CAT_VI = {"education": "Học tập", "entertainment": "Giải trí", "social": "Mạng xã hội", "games": "Trò chơi",
@@ -126,19 +130,30 @@ class Bridge:
         self.client = IpcClient(data_dir, port)
         self.demo = demo
         self.since = 0
+        self.boot: str | None = None   # lần khởi động của agent mà self.since thuộc về
         self._demo_t0 = time.monotonic()
 
     def status(self) -> dict | None:
         if self.demo:
             return demo_status(self._demo_t0)
+        st = self._get_status()
+        if st and st.get("boot") != self.boot:
+            # Agent vừa khởi động lại: số thứ tự thông báo đếm lại từ 1 => bỏ mốc cũ và hỏi lại, không thì
+            # cảnh báo 10/5/1 bị lọc mất.
+            self.boot = st.get("boot")
+            if self.since:
+                self.since = 0
+                st = self._get_status() or st
+        if st and st.get("notifications"):
+            self.since = max(n["seq"] for n in st["notifications"])
+        return st
+
+    def _get_status(self) -> dict | None:
         try:
             r = self.client.call("get_status", since=self.since)
         except Exception:
             return None
-        st = r.get("status") if r.get("ok") else None
-        if st and st.get("notifications"):
-            self.since = max(n["seq"] for n in st["notifications"])
-        return st
+        return r.get("status") if r.get("ok") else None
 
     def call(self, op: str, **kw) -> dict:
         if self.demo:
@@ -225,7 +240,7 @@ def live_mascot(kind: str, mood: str, size: int, hint: bool = False) -> QWidget:
     """Mascot 3D tương tác (ảnh atlas render sẵn từ mô hình three.js — xem agent/tray/mascot3d.py).
     Thiếu / hỏng ảnh atlas => quay về mascot SVG, Tray vẫn chạy bình thường."""
     try:
-        from .mascot3d import Mascot3D
+        from agent.tray.mascot3d import Mascot3D
         if Mascot3D.available():
             return Mascot3D(kind, mood, size, hint=hint)
     except Exception:
@@ -235,7 +250,7 @@ def live_mascot(kind: str, mood: str, size: int, hint: bool = False) -> QWidget:
 
 def reduced_motion() -> bool:
     try:
-        from .mascot3d import animations_enabled
+        from agent.tray.mascot3d import animations_enabled
         return not animations_enabled()
     except Exception:
         return False
@@ -558,14 +573,15 @@ class ChatList(QWidget):
         self.lay.setContentsMargins(0, 4, 0, 4)
         self.lay.setSpacing(14)
 
-    def set(self, entries: list[dict]):
+    def set(self, entries: list[dict], empty: str = "Chưa có thay đổi nào — khi ba mẹ đổi cài đặt, "
+                                                    "Khiên Xanh sẽ ghi lại ở đây."):
         while self.lay.count():
             it = self.lay.takeAt(0)
             if it.widget():
                 it.widget().hide()
                 it.widget().deleteLater()
         if not entries:
-            self.lay.addWidget(label("Chưa có thay đổi nào — khi ba mẹ đổi cài đặt, Khiên Xanh sẽ ghi lại ở đây.", "Muted", True))
+            self.lay.addWidget(label(empty, "Muted", True))
         for e in entries:
             bg, fg, bubble = WHO_STYLE.get(e["who"], WHO_STYLE["system"])
             row = QHBoxLayout()
@@ -721,14 +737,11 @@ class Pill(QWidget):
     # ---- dữ liệu ----
     def update_status(self, st: dict):
         rem = st.get("remaining_sec", 0)
-        if st.get("phase") == "locked":
-            self.label.setText("Tạm nghỉ")
-            self.sub.setText(f"đến {st['lock_until']}" if st.get("lock_until") else "nghỉ chút nhé")
-            self.icon.set("tictac", "sleepy")
-        else:
-            self.label.setText(V.format_remaining(rem, 'mam'))
-            self.sub.setText("còn lại")   # đúng cả khi khung giờ (không phải hạn mức) giới hạn
-            self.icon.set("tictac", V.time_mood(rem))   # nét mặt Tíc-Tắc báo sắp hết giờ — không chỉ dựa vào màu
+        big, sub = V.pill_time(st)   # phần giây nằm ở chữ nhỏ: thấy đồng hồ chạy mà chữ lớn vẫn đọc nhanh được
+        self.label.setText(big)
+        self.sub.setText(sub)
+        # nét mặt Tíc-Tắc báo sắp hết giờ — không chỉ dựa vào màu
+        self.icon.set("tictac", "sleepy" if st.get("phase") == "locked" else V.time_mood(rem))
         self.bar.set(rem, st.get("quota_min", 60))
         self.setToolTip(f"SafeAnchor — {V.format_remaining(rem)} hôm nay. Bấm để mở.")
 
@@ -981,6 +994,8 @@ NAV = (("Hôm nay", "clock", "#F97316"), ("Đã khám phá gì", "explore", "#05
 
 
 class MainWindow(K.ShellMixin, QWidget):
+    _fetched = Signal(str, object)     # (tên lệnh, câu trả lời) từ luồng phụ về luồng giao diện
+
     def __init__(self, bridge: Bridge, open_request):
         super().__init__(None, Qt.Window)
         body = self.setup_shell("SafeAnchor", brand=True, minimize=True, resizable=True, on_close=self.hide)
@@ -990,13 +1005,17 @@ class MainWindow(K.ShellMixin, QWidget):
         self.setMinimumSize(720, 560)
         self._nav_compact: bool | None = None
         self._fit_w: int | None = None
+        self._sec_px = 26                        # cỡ chữ phần giây, _fit() chỉnh theo bề rộng
         self._flex_rows: list[QBoxLayout] = []   # hàng 2 thẻ cạnh nhau => xếp chồng khi hẹp
         scr = QApplication.primaryScreen().availableGeometry()
         self.resize(min(1060, scr.width() - 40), min(800, scr.height() - 30))
         self.bridge, self.open_request = bridge, open_request
         self._profile: dict = {}
         self._today: dict = {}
-        self._today_at = 0.0
+        self._today_at: float | None = None     # None = chưa có dữ liệu lần nào
+        self._audit: list | None = None
+        self._fetching: set[str] = set()
+        self._fetched.connect(self._on_fetched)
         root = QHBoxLayout()
         root.setSpacing(14)
         body.addLayout(root, 1)
@@ -1060,7 +1079,10 @@ class MainWindow(K.ShellMixin, QWidget):
             return
         self._fit_w = w
         hero_narrow = w < 720
-        self.t_big.setStyleSheet("" if w >= 860 else ("font-size:38px" if w >= 720 else "font-size:34px"))
+        # Giờ phút + giây phải nằm gọn MỘT dòng: xuống dòng => thẻ cao lên => hiện thanh cuộn => đổi cả bố cục.
+        self.t_big.setStyleSheet("" if w >= 860 else "font-size:34px")
+        self._sec_px = 18 if 720 <= w < 860 else 26
+        self.t_grid.setHorizontalSpacing(12 if 720 <= w < 860 else 16)
         self.t_icon.setVisible(w >= 470)
         if hero_narrow:
             self.t_grid.addWidget(self.t_right, 1, 1, Qt.AlignLeft)
@@ -1225,13 +1247,48 @@ class MainWindow(K.ShellMixin, QWidget):
         lay.addWidget(ach)
         lay.addStretch(1)
 
-    def _today_data(self) -> dict:
-        """Số phút theo nhóm hôm nay (get_today) — hỏi agent tối đa mỗi 20 giây, không phải mỗi lần cập nhật."""
-        if time.monotonic() - self._today_at > 20:
-            r = self.bridge.call("get_today")
+    def _fetch(self, op: str):
+        """Hỏi agent ở LUỒNG PHỤ. get_today / get_audit phải đi tiếp lên server; server không trả lời thì agent
+        chờ tới 8 giây — hỏi thẳng trên luồng giao diện là đồng hồ đếm ngược đứng hình suốt lúc đó."""
+        if self.bridge.demo:
+            self._on_fetched(op, self.bridge.call(op))
+            return
+        if op in self._fetching:
+            return
+        self._fetching.add(op)
+
+        def work():
+            r = self.bridge.call(op)
+            try:
+                self._fetched.emit(op, r)      # Qt tự chuyển về luồng giao diện
+            except RuntimeError:
+                pass                           # cửa sổ đã bị hủy
+        threading.Thread(target=work, daemon=True, name=f"ogk-{op}").start()
+
+    def _on_fetched(self, op: str, r: dict):
+        self._fetching.discard(op)
+        if op == "get_today":
             self._today = r.get("today", {}) if r.get("ok") else self._today
             self._today_at = time.monotonic()
+            if self.stack.currentIndex() == 1:
+                self._show_explore()
+        elif op == "get_audit":
+            if r.get("ok"):
+                self._audit = (r.get("audit") or {}).get("items", [])
+            self._show_audit()
+
+    def _today_data(self) -> dict:
+        """Số phút theo nhóm hôm nay (get_today) — hỏi agent tối đa mỗi 20 giây, không phải mỗi lần cập nhật."""
+        if self._today_at is None or time.monotonic() - self._today_at > 20:
+            self._fetch("get_today")
         return self._today
+
+    def show_disconnected(self):
+        """Không hỏi được agent: đừng để con số cũ đứng im như thể vẫn đang đếm."""
+        self.conn.setText("Đang kết nối lại…")
+        set_kind(self.conn, "off")
+        self.t_eyebrow.setText("ĐANG KẾT NỐI LẠI")
+        self.t_big.setText("Chờ tớ một chút nhé")
 
     def update_today(self, st: dict):
         prof = st.get("profile", {})
@@ -1244,7 +1301,9 @@ class MainWindow(K.ShellMixin, QWidget):
         rem = st.get("remaining_sec", 0)
         phase = st.get("phase")
         self.t_eyebrow.setText(h["eyebrow"])
-        self.t_big.setText(h["big"])
+        # Giây: chữ nhỏ hơn, dính liền (&nbsp;) để không bị ngắt giữa "42" và "giây" khi cửa sổ hẹp
+        sec = h["sec"].replace(" ", "&nbsp;")
+        self.t_big.setText(f'{h["big"]} <span style="font-size:{self._sec_px}px; color:#6366F1">{sec}</span>' if sec else h["big"])
         self.t_icon.set("tictac", "sleepy" if h["locked"] else ("remind" if h["low"] else "happy"))
         self.t_bar.set(h["ratio"], h["low"])
         self.t_ratio.setText(h["ratio_text"])
@@ -1330,16 +1389,19 @@ class MainWindow(K.ShellMixin, QWidget):
             box.addWidget(label(empty, "Muted", True))
 
     def load_explore(self):
-        r = self.bridge.call("get_today")
-        d = r.get("today", {}) if r.get("ok") else {}
+        self._show_explore()          # hiện ngay bản đang có, bản mới tới thì vẽ lại
+        self._fetch("get_today")
+
+    def _show_explore(self):
+        d, wait = self._today, self._today_at is None
         prof = self._profile
         xung = prof.get("self_pronoun", "con")
         self.e_title.setText(f"Hôm nay {xung} đã khám phá gì")
         self.e_total.setText(f"Hôm nay: {d.get('today_minutes', 0)} phút")
         self.e_bars.set(d.get("cats_today") or {})
         rows = V.explore_rows(d)
-        self._fill(self.e_apps, rows["apps"], "Chưa có ứng dụng nào.")
-        self._fill(self.e_doms, rows["domains"], "Chưa ghé trang web nào.")
+        self._fill(self.e_apps, rows["apps"], "Chờ tớ một chút nhé…" if wait else "Chưa có ứng dụng nào.")
+        self._fill(self.e_doms, rows["domains"], "Chờ tớ một chút nhé…" if wait else "Chưa ghé trang web nào.")
         self.e_promise.setText(f"{prof.get('guardian_call', 'Ba Mẹ')} cũng thấy đúng những thông tin này, không hơn. "
                                "Khiên Xanh không đọc tin nhắn, không chụp màn hình.")
 
@@ -1367,12 +1429,15 @@ class MainWindow(K.ShellMixin, QWidget):
         lay.addStretch(1)
 
     def load_audit(self):
-        r = self.bridge.call("get_audit")
-        items = (r.get("audit") or {}).get("items", []) if r.get("ok") else []
+        if self._audit is None:
+            self.a_list.set([], empty="Chờ tớ một chút nhé…")
+        self._fetch("get_audit")
+
+    def _show_audit(self):
         prof = self._profile
         self.a_sub.setText(f"Mỗi khi {prof.get('guardian_call', 'ba mẹ')} đổi cài đặt, Khiên Xanh ghi lại ở đây "
                            f"để {prof.get('self_pronoun', 'bạn')} biết.")
-        self.a_list.set(V.audit_chat(items, prof))
+        self.a_list.set(V.audit_chat(self._audit or [], prof))
 
     # ---- Về SafeAnchor ----
     def _build_about(self):
@@ -1468,6 +1533,8 @@ class Onboarding(K.ShellMixin, QDialog):
 
 # ======================================================================== ứng dụng
 class TrayApp:
+    POLL_MS, RETRY_MS = 500, 1500     # agent trừ giờ mỗi giây => hỏi dày hơn 1 giây để chữ số giây không nhảy cóc
+
     def __init__(self, bridge: Bridge, show_pill: bool = True):
         self.bridge = bridge
         self.status: dict = {}
@@ -1496,11 +1563,12 @@ class TrayApp:
             self.pill.show()
         self.timer = QTimer()
         self.timer.timeout.connect(self.poll)
-        self.timer.start(1500)
+        self.timer.start(self.POLL_MS)
         self.idle_timer = QTimer()
         self.idle_timer.timeout.connect(self.report_idle)
-        self.idle_timer.start(15000)
+        self.idle_timer.start(5000)   # trẻ vừa chạm chuột lại thì đồng hồ chạy tiếp sau tối đa 5 giây
         self.onboarded = False
+        self.misses = 0               # số lần hỏi agent liên tiếp không được trả lời
         self.poll()
 
     def _main_up(self) -> bool:
@@ -1512,6 +1580,8 @@ class TrayApp:
         if self.block.isVisible() and not (self.block.current_key or "").startswith("app:"):
             self.block.hide()
         self.main._profile = self.status.get("profile", {})
+        if self.status and not self.misses:
+            self.main.update_today(self.status)   # lúc ẩn cửa sổ không được cập nhật => làm mới trước khi hiện
         self.main.go(tab if isinstance(tab, int) else 0)
         self.main.showNormal() if self.main.isMinimized() else self.main.show()
         self.main.raise_()
@@ -1527,22 +1597,34 @@ class TrayApp:
     def poll(self):
         st = self.bridge.status()
         if st is None:
+            self.misses += 1
+            if self.status and self.misses < 3:
+                return   # lỡ một nhịp: chưa vội báo mất kết nối
+            self.timer.setInterval(self.RETRY_MS)
+            self.main.show_disconnected()
             self.pill.label.setText("Đang kết nối…")
             self.pill.sub.setText("")
             self.tray.setToolTip("SafeAnchor — đang kết nối dịch vụ")
             return
+        self.misses = 0
+        if self.timer.interval() != self.POLL_MS:
+            self.timer.setInterval(self.POLL_MS)
         self.status = st
         prof = st.get("profile", {})
         self.main._profile = prof
         self.pill.update_status(st)
         self.tray.setToolTip(f"SafeAnchor — {V.format_remaining(st.get('remaining_sec', 0))}")
-        self.main.update_today(st)
+        if self._main_up():
+            self.main.update_today(st)
         if not self.onboarded and not self.bridge.demo:
             self.onboarded = True
             flag = Path.home() / ".ogk_kids_onboarded"
             if not flag.exists():
-                Onboarding(prof).exec()
-                flag.write_text("1")
+                # show(), KHÔNG exec(): exec() chặn ngay trong nhịp hẹn giờ này nên Qt không gọi poll() nữa =>
+                # đồng hồ, cảnh báo và thẻ "tạm nghỉ" đứng im cho tới khi trẻ đóng cửa sổ giới thiệu.
+                self.onboarding = Onboarding(prof)
+                self.onboarding.finished.connect(lambda _=0: flag.write_text("1"))
+                self.onboarding.show()
         app_note = None
         for n in st.get("notifications", []):
             if n.get("kind") == "blocked_app":
@@ -1569,13 +1651,15 @@ DEMO_PROFILE = {"nickname": "Bin", "self_pronoun": "con", "guardian_call": "Mẹ
 
 
 def demo_status(t0: float, phase: str = "active", remaining: int = 100 * 60, request: str = "approved") -> dict:
-    """Số liệu giả NHẤT QUÁN: hạn mức 120 phút, đã dùng 20 (16 học + 4 giải trí) => còn 100 phút."""
+    """Số liệu giả NHẤT QUÁN: hạn mức 120 phút, đã dùng 20 (16 học + 4 giải trí) => còn 100 phút.
+    t0 = lúc bắt đầu demo (đồng hồ chạy từ đó); t0 = 0 => số đứng yên, dùng cho ảnh chụp và test."""
     from agent import schedule as sch
     from datetime import datetime
     now = datetime.now()
+    ran = int(time.monotonic() - t0) if t0 and phase == "active" else 0
     s = sch.make_schedule({d: [("06:00", "07:00"), ("16:00", "21:00")] for d in range(7)})
-    return {"phase": phase, "lock_reason": "quota" if phase != "active" else None, "remaining_sec": remaining,
-            "used_sec": 20 * 60, "quota_min": 120, "grace_left": 42, "now_slot": now.hour * 2 + now.minute // 30,
+    return {"phase": phase, "lock_reason": "quota" if phase != "active" else None, "remaining_sec": max(0, remaining - ran),
+            "used_sec": 20 * 60 + ran, "quota_min": 120, "grace_left": 42, "now_slot": now.hour * 2 + now.minute // 30,
             "now_min": now.hour * 60 + now.minute,
             "segments": sch.day_segments(s, now), "next_allowed": "16:00", "profile": DEMO_PROFILE,
             "budgets": {"games": {"used_min": 0, "limit_min": 45}}, "online": True, "notifications": [],
@@ -1677,13 +1761,31 @@ def screenshots(out: Path) -> None:
     print(f"Đã xuất ảnh vào {out}")
 
 
+def already_running() -> bool:
+    """Mỗi phiên đăng nhập chỉ một SafeAnchor: mục Run của Windows và dịch vụ (TrayWatchdog) có thể cùng mở lúc
+    trẻ đăng nhập. Mutex gắn với tiến trình nên tự mất khi Tray tắt hay bị tắt ngang."""
+    if sys.platform != "win32":
+        return False
+    import win32api
+    import win32event
+    import winerror
+    global _mutex
+    _mutex = win32event.CreateMutex(None, False, "Local\\SafeAnchorKids")
+    return win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS
+
+
 def main(argv=None) -> int:
+    if sys.stdout is not None and hasattr(sys.stdout, "reconfigure"):   # pythonw không có stdout
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")    # console cp1252 không in được tiếng Việt
     ap = argparse.ArgumentParser(prog="ogk-kids")
     ap.add_argument("--data-dir", default=None)
     ap.add_argument("--port", type=int, default=47653)
     ap.add_argument("--demo", action="store_true")
     ap.add_argument("--screenshots", default=None)
     args = ap.parse_args(argv)
+    if not args.demo and not args.screenshots and already_running():
+        print("SafeAnchor đang chạy rồi — xem biểu tượng ở góc màn hình.")
+        return 0
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
     load_fonts()

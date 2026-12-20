@@ -5,6 +5,8 @@
 
 ## Yêu cầu
 - Windows 10/11 x64, Python 3.11+ (đã thử 3.14), tài khoản của trẻ là **Standard** (không thuộc Administrators).
+- Cài theo mục B: Python phải cài **cho mọi người dùng** và thư mục dự án đặt ở chỗ chung (vd `C:\OGK`). OGK Kids chạy
+  bằng tài khoản của trẻ, không mở được tệp nằm trong `C:\Users\<phụ huynh>`; `install.ps1` sẽ cảnh báo nếu gặp.
 - Server OGK đã chạy và có mã ghép 8 ký tự (Dashboard → con → Thiết bị → *Tạo mã ghép*).
 
 ## A. Chạy thử nhanh (console, không cài dịch vụ)
@@ -21,10 +23,14 @@ nslookup www.google.com 127.0.0.1                            # -> forcesafesearc
 Nếu cổng 53 bận: `--dns-port 15353` rồi `nslookup -port=15353 ...` (cổng 5353 thường bị mDNS chiếm).
 
 ## B. Cài như dịch vụ (PowerShell "Run as Administrator")
+> **Đừng chạy trên máy bạn đang dùng.** Máy sẽ bị khóa thật khi hết giờ và agent tự bật lại khi bị tắt. Chỉ cài trên máy
+> ảo (chụp snapshot trước) hoặc máy giao cho trẻ. Muốn xem thử thì chạy `run_demo.ps1`: không khóa máy, không đổi DNS.
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File agent\install.ps1 -Server https://IP:8443 -Code K7QM-2XPA `
   -CaFile certs\ca.crt -PinSha256 <giá trị in bởi tools\gen_lab_ca.py> -ManageNetwork
 ```
+Script hỏi xác nhận trước (gõ `CAI THAT`). Cài xong nó thử kênh "Mở khóa" và DNS; không thông thì tự gỡ, trả máy về như cũ.
 Script làm: ACL `%ProgramData%\OGK` (SID SYSTEM + Administrators) → đặt upstream = resolver gia đình 1.1.1.3, 1.0.0.3 (đổi bằng `-Upstream`) → ghép đôi →
 cài dịch vụ `OGKAgent` (LocalSystem, tự khởi động) → recovery `restart/5000 ×3, reset 86400` →
 (tùy chọn) DNS card mạng = 127.0.0.1, firewall 53/853/DoH-IP, policy trình duyệt tắt DoH → Tray tự chạy khi đăng nhập (HKLM Run).
@@ -42,9 +48,16 @@ netsh advfirewall firewall show rule name=OGK-DoT-853
 
 ## Gỡ cài đặt (người lớn có quyền Administrator)
 ```powershell
-python agent\service.py stop; python agent\service.py remove
-Get-NetAdapter | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses }
-netsh advfirewall firewall delete rule name=OGK-DoT-853   # tương tự OGK-DNS-53-UDP/TCP, OGK-DoH-IP-443
-Remove-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Run -Name OGKKids
+powershell -ExecutionPolicy Bypass -File agent\uninstall.ps1
 ```
+Script xóa dịch vụ, mục tự chạy, luật firewall `OGK-*`, policy trình duyệt và trả DNS về tự động (DHCP).
+Chỉ dừng dịch vụ thì **vẫn mất mạng**: DNS card mạng còn trỏ về 127.0.0.1 mà không còn ai trả lời.
+
+## Cứu máy: bị khóa liên tục, không kịp gõ lệnh
+Safe Mode không chạy dịch vụ OGKAgent nên máy không bị khóa nữa.
+1. Ở màn hình đăng nhập: giữ **Shift** + bấm nút nguồn → **Restart** → Troubleshoot → Advanced options →
+   Startup Settings → Restart → phím **4**. Máy có thể hỏi khóa BitLocker: lấy ở https://aka.ms/myrecoverykey.
+2. Đăng nhập bằng tài khoản quản trị, mở PowerShell "Run as Administrator": `sc.exe config OGKAgent start= disabled`
+3. Khởi động lại bình thường rồi chạy `uninstall.ps1` như trên.
+
 Chưa làm: trình gỡ yêu cầu mật khẩu phụ huynh (đề NÊN CÓ) và gói `OGK-Kids-Setup.exe` (PyInstaller + Inno Setup).

@@ -55,6 +55,7 @@ class ServerClient:
         self.http = httpx.AsyncClient(base_url=cfg.server_url.rstrip("/"), verify=self.ssl, timeout=10.0)
         self._refresh_lock = asyncio.Lock()
         self.online = False
+        self.machine_secrets = False  # True khi admin ghép đôi HỘ dịch vụ SYSTEM (run_agent enroll)
 
     # ---- bí mật (bọc DPAPI trong local cache) ----
     def _secret(self, key: str) -> str | None:
@@ -62,7 +63,19 @@ class ServerClient:
         return winsys.unprotect(v).decode() if v else None
 
     def _store_secret(self, key: str, value: str) -> None:
-        self.cache.set(key, winsys.protect(value.encode()))
+        self.cache.set(key, winsys.protect(value.encode(), machine=self.machine_secrets))
+
+    def rewrap_secrets(self) -> bool:
+        """Dịch vụ gọi lúc khởi động: bọc lại bí mật từ phạm vi máy (lúc ghép đôi) về phạm vi SYSTEM."""
+        try:
+            for key in ("hmac_key", "access_token", "refresh_token"):
+                value = self._secret(key)
+                if value is not None:
+                    self._store_secret(key, value)
+            return True
+        except Exception as exc:
+            log.error("Không giải mã được token (%r): không nhận được lệnh từ phụ huynh, cần ghép đôi lại", exc)
+            return False
 
     @property
     def enrollment(self) -> dict | None:

@@ -30,6 +30,7 @@
         // "hr": ô thứ 2 của mỗi giờ => CSS chừa khe nhỏ để mắt nhóm 2 ô thành 1 giờ
         c.className = "c" + (s % 2 === 1 ? " hr" : "") + (bits[idx] === "1" ? " on" : "");
         c.setAttribute("data-i", idx);
+        c.style.setProperty("--x", s); c.style.setProperty("--y", d);   // vị trí ô: CSS dùng làm độ trễ của làn sóng màu
         c.setAttribute("role", "gridcell");
         c.setAttribute("tabindex", idx === 0 ? "0" : "-1");
         c.setAttribute("aria-label", DAY_FULL[d] + " " + slotLabel(idx));
@@ -45,6 +46,14 @@
     function setCell(c, on) {
       c.classList.toggle("on", on);
       c.setAttribute("aria-selected", on ? "true" : "false");
+    }
+
+    // Áp mẫu cho cả lưới: bật lớp "wave" để các ô đổi màu lần lượt từ trái sang (tô tay vẫn đổi ngay)
+    var waveTimer = 0;
+    function wave() {
+      grid.classList.add("wave");
+      clearTimeout(waveTimer);
+      waveTimer = setTimeout(function () { grid.classList.remove("wave"); }, 900);
     }
 
     var painting = false, paintValue = true;
@@ -85,6 +94,7 @@
     document.querySelectorAll("[data-sched-template]").forEach(function (b) {
       b.addEventListener("click", function () {
         var t = b.getAttribute("data-sched-template");
+        wave();
         cells.forEach(function (c, k) { setCell(c, t.charAt(k) === "1"); });
         sync();
       });
@@ -93,6 +103,7 @@
       b.addEventListener("click", function () {
         var v = b.getAttribute("data-sched-fill");
         var a = 0, z = 0;
+        wave();
         if (v !== "clear") {
           var p = v.split("-"), s = p[0].split(":"), t = p[1].split(":");
           a = parseInt(s[0], 10) * 2 + Math.floor(parseInt(s[1], 10) / 30);

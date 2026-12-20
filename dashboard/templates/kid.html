@@ -7,8 +7,8 @@
   <meta name="robots" content="noindex">
   <title>Hôm nay {{ profile.nickname }} đã dùng gì · SafeAnchor</title>
   <link rel="icon" href="/static/brand/favicon-32.png" sizes="32x32" type="image/png">
-  <link rel="stylesheet" href="/static/css/ogk.css">
-  <script type="module" src="/static/js/mascot3d.js"></script>
+  <link rel="stylesheet" href="{{ asset('css/ogk.css') }}">
+  <script type="module" src="{{ asset('js/mascot3d.js') }}"></script>
 </head>
 {# Trang CHỈ ĐỌC cho trẻ. JavaScript chỉ dùng cho mascot 3D tương tác ở phần mở đầu (three.js tự lưu trên server);
    tắt JS hoặc máy không có WebGL thì vẫn thấy đủ nội dung + mascot SVG chuyển động bằng CSS. #}

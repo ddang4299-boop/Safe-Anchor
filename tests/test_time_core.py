@@ -236,3 +236,59 @@ def test_timed_break_unlocks_itself_and_survives_restart():
         core.tick()
     assert core.phase == "active" and not core.parent_lock and core.status()["lock_until"] is None
     assert any(n["kind"] == "break_over" for n in core.status()["notifications"])
+
+
+def _reboot(fc, core, minutes_off=0):
+    """Khởi động lại máy: monotonic về gần 0, chính sách lấy từ cache, trạng thái lấy từ snapshot."""
+    snap = core.snapshot()
+    fc.w += minutes_off * 60
+    fc.m = 5.0
+    clock = TrustedClock(mono=fc.mono, wall=fc.wall)
+    new = AgentCore(clock, core.policy)
+    new.restore(snap)
+    new.tick()
+    return new
+
+
+def test_override_survives_restart():
+    """Ba mẹ mở thêm 30 phút ngoài khung giờ; máy khởi động lại (tắt 5 phút) => còn đúng 20 phút, không mất sạch."""
+    fc, core = make_core(vn(2026, 11, 18, 22), quota=600, schedule=sch.daily_window("06:00", "21:00"))
+    core.apply_command("unlock", {"minutes": 30})
+    run(fc, core, 300)
+    assert core.phase == "active"
+    core = _reboot(fc, core, minutes_off=5)
+    assert core.phase == "active" and 19 * 60 < core.remaining_sec <= 20 * 60
+    run(fc, core, 20 * 60 + 2)
+    assert core.phase == "grace"
+    # hết hạn trong lúc máy tắt => không sống lại
+    fc, core = make_core(vn(2026, 11, 18, 22), quota=600, schedule=sch.daily_window("06:00", "21:00"))
+    core.apply_command("unlock", {"minutes": 30})
+    assert _reboot(fc, core, minutes_off=31).override_until is None
+
+
+def test_override_crosses_midnight():
+    fc, core = make_core(vn(2026, 11, 18, 23, 50), quota=600, schedule=sch.daily_window("06:00", "21:00"))
+    core.apply_command("unlock", {"minutes": 30})
+    run(fc, core, 15 * 60)                                            # 00:05 ngày mới
+    assert core.day == "2026-11-19" and core.phase == "active" and 14 * 60 < core.remaining_sec <= 15 * 60
+    run(fc, core, 15 * 60 + 2)
+    assert core.phase == "grace"
+
+
+def test_status_tells_when_countdown_is_paused():
+    fc, core = make_core(vn(2026, 11, 18), quota=60)
+    run(fc, core, 5)
+    assert core.status()["paused"] is False
+    core.report_idle(400)
+    before = core.status()["remaining_sec"]
+    run(fc, core, 30)
+    assert core.status()["paused"] is True and core.status()["remaining_sec"] == before
+    core.report_idle(0)
+    run(fc, core, 3)
+    assert core.status()["paused"] is False and core.status()["remaining_sec"] == before - 3
+    # giờ mở thêm trôi theo đồng hồ kể cả khi rảnh => không được báo "tạm dừng"
+    core.apply_command("unlock", {"minutes": 30})
+    core.report_idle(400)
+    run(fc, core, 10)
+    assert core.status()["paused"] is False
+    assert len(core.status()["boot"]) == 8 and core.status()["boot"] != make_core(vn(2026, 11, 18))[1].status()["boot"]

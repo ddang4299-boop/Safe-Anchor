@@ -178,22 +178,24 @@ class DnsPolicyEngine:
             for s in suffixes(name):
                 if s in DOH_ENDPOINTS:
                     return DnsDecision("block", "doh", matched=s)
-        # 3) SafeSearch ưu tiên trước cả danh sách cho phép (cho phép google vẫn phải an toàn).
-        if self.safesearch and name in SAFESEARCH_MAP:
-            return DnsDecision("safesearch", "safesearch", cname_target=SAFESEARCH_MAP[name])
         category = self.categories.category(name)
-        # 4) Danh sách CHO PHÉP thắng danh sách chặn (phụ huynh mở riêng một trang).
-        m = self.allow.match(name)
-        if m:
-            return DnsDecision("forward", "allowlist", category, m)
-        # 5) Danh sách chặn riêng của phụ huynh.
-        m = self.block.match(name)
-        if m:
-            return DnsDecision("block", "blocklist", category, m)
-        # 6) Chặn theo nhóm (vd social, inappropriate cho trẻ 6–11 tuổi).
-        if category in self.blocked_categories:
-            return DnsDecision("block", "category", category)
-        # 7) Nhóm đã hết ngân sách thời gian hôm nay (vd trò chơi 45 phút).
-        if category in self.exhausted_categories:
-            return DnsDecision("block", "budget", category)
+        # 3) Danh sách CHO PHÉP thắng danh sách chặn (phụ huynh mở riêng một trang).
+        allowed = self.allow.match(name)
+        if not allowed:
+            # 4) Danh sách chặn riêng của phụ huynh.
+            m = self.block.match(name)
+            if m:
+                return DnsDecision("block", "blocklist", category, m)
+            # 5) Chặn theo nhóm (vd social, inappropriate cho trẻ 6–11 tuổi).
+            if category in self.blocked_categories:
+                return DnsDecision("block", "category", category)
+            # 6) Nhóm đã hết ngân sách thời gian hôm nay (vd trò chơi 45 phút).
+            if category in self.exhausted_categories:
+                return DnsDecision("block", "budget", category)
+        # 7) SafeSearch chỉ xét khi trang ĐƯỢC MỞ: đứng SAU các bước chặn (đã chặn youtube.com thì không được trả
+        #    CNAME restrict.youtube.com), nhưng TRƯỚC kết quả "cho phép" (cho phép google vẫn phải an toàn).
+        if self.safesearch and name in SAFESEARCH_MAP:
+            return DnsDecision("safesearch", "safesearch", category, allowed, SAFESEARCH_MAP[name])
+        if allowed:
+            return DnsDecision("forward", "allowlist", category, allowed)
         return DnsDecision("forward", "", category)

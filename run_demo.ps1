@@ -2,14 +2,24 @@
 #   powershell -ExecutionPolicy Bypass -File .\run_demo.ps1            # reset dữ liệu mẫu + chạy tất cả
 #   powershell -ExecutionPolicy Bypass -File .\run_demo.ps1 -NoReset   # giữ dữ liệu cũ
 #   ... -DnsPort 15353   # nếu cổng 53 đang bận
+# Lần chạy đầu tự tạo .venv và cài thư viện (cần Python 3.11+ trong PATH).
 # Mở 3 cửa sổ: (1) server, (2) agent, (3) SafeAnchor Kids (Tray). Trình duyệt mở dashboard.
 param([switch]$NoReset, [int]$DnsPort = 53)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
-$Py = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
-if (-not (Test-Path $Py)) { throw "Chưa có .venv — xem README mục Cài đặt" }
 $env:PYTHONIOENCODING = "utf-8"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$Py = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
+if (-not (Test-Path $Py)) {
+  # Lần chạy đầu: tự tạo môi trường ảo và cài thư viện (cần Python 3.11+ trong PATH)
+  Write-Host "== Lần đầu: tạo .venv và cài thư viện (mất vài phút) =="
+  if (Get-Command py -ErrorAction SilentlyContinue) { & py -3 -m venv .venv }
+  elseif (Get-Command python -ErrorAction SilentlyContinue) { & python -m venv .venv }
+  else { throw "Không tìm thấy Python. Cài Python 3.11+ từ python.org (tích 'Add python.exe to PATH') rồi chạy lại." }
+  if (-not (Test-Path $Py)) { throw "Tạo .venv thất bại — kiểm tra lại bản Python đã cài." }
+  & $Py -m pip install --disable-pip-version-check -q -r requirements-dev.txt
+  if ($LASTEXITCODE -ne 0) { throw "Cài thư viện thất bại — xem lỗi pip ở trên." }
+}
 $env:OGK_COOKIE_SECURE = "0"   # chạy HTTP trong LAN để thử; triển khai thật dùng HTTPS (python -m server.main --tls)
 
 if (-not $NoReset) {

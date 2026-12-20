@@ -1,0 +1,19 @@
+{# Nút đổi giao diện sáng/tối — dùng ở thanh điều hướng, trang đăng nhập/đăng ký và trang lỗi. Xử lý: static/js/theme.js.
+   Mỗi trang chỉ đặt MỘT nút (mask SVG dùng id cố định). Không có JS => CSS ẩn nút, trang giữ bản sáng. #}
+{% from "_icons.html" import icon %}
+{% macro theme_button() -%}
+<button class="theme-btn" type="button" data-theme-toggle aria-label="Đổi giao diện sáng / tối">
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <mask id="tg-mask"><rect width="24" height="24" fill="#fff"/><circle class="tg-bite" cx="17" cy="7.5" r="7.5" fill="#000"/></mask>
+    <g mask="url(#tg-mask)"><circle class="tg-core" cx="12" cy="12" r="9" fill="currentColor"/></g>
+    <g class="tg-rays" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 1.4v2M12 20.6v2M1.4 12h2M20.6 12h2M4.5 4.5l1.4 1.4M18.1 18.1l1.4 1.4M4.5 19.5l1.4-1.4M18.1 5.9l1.4-1.4"/></g>
+  </svg>
+</button>
+{%- endmacro %}
+{% macro theme_segment() -%}
+<div class="theme-seg" role="group" aria-label="Giao diện">
+  <button type="button" data-theme-set="light" aria-pressed="false">{{ icon('sun') }}Sáng</button>
+  <button type="button" data-theme-set="dark" aria-pressed="false">{{ icon('moon') }}Tối</button>
+  <button type="button" data-theme-set="auto" aria-pressed="false">{{ icon('monitor') }}Theo máy</button>
+</div>
+{%- endmacro %}

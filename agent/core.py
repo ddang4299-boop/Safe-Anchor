@@ -21,6 +21,7 @@ khóa phiên, hiện thông báo trên Tray, ghi sự kiện vào hàng đợi..
 """
 from __future__ import annotations
 
+import secrets
 import threading
 from collections import deque
 from dataclasses import dataclass, field
@@ -83,8 +84,12 @@ class AgentCore:
         self.integrity_flag_day: str | None = None
         self.stale_notified = False
         self._seq = 0
+        # Số thứ tự thông báo đếm lại từ 1 mỗi lần agent khởi động; mã này giúp Tray nhận ra lần chạy mới
+        # (nếu không, Tray giữ mốc cũ và bỏ lỡ cảnh báo 10/5/1 cho tới khi số mới vượt số cũ).
+        self.boot_id = secrets.token_hex(4)
         self.notifications: deque = deque(maxlen=50)
         self.remaining_sec = 0.0
+        self.paused = False  # đang dùng hạn mức nhưng tạm không đếm (rảnh > 5 phút / khóa màn hình)
 
     # ------------------------------------------------------------------ chính sách
     def set_policy(self, policy: dict) -> None:
@@ -197,6 +202,8 @@ class AgentCore:
             remaining = min(rem_quota, rem_sched)
             reason = "schedule" if rem_sched <= rem_quota else "quota"
         self.remaining_sec = max(0.0, remaining)
+        # Chỉ HẠN MỨC mới đứng yên khi rảnh; khung giờ và giờ mở thêm vẫn trôi theo đồng hồ.
+        self.paused = self.phase == "active" and not counting and reason == "quota"
 
         # 6b) Hết hạn "tạm nghỉ" do phụ huynh đặt => tự mở, KHÔNG cần mạng (đã ghi sẵn mốc trong lệnh).
         if self.parent_lock and self.parent_lock_until is not None and self.clock.now() >= self.parent_lock_until:
@@ -247,7 +254,7 @@ class AgentCore:
         self.used_by_cat = {}
         self.bonus_min = 0
         self.warned = set()
-        self.override_until = None
+        # KHÔNG xóa override_until: ba mẹ mở máy 30 phút lúc 23:50 thì con được dùng tới 00:20.
         if not self.parent_lock:
             self.phase, self.lock_reason = "active", None
         return [Action("day_rollover", {"prev": prev, "day": today}), self._notify("good_morning")]
@@ -320,7 +327,9 @@ class AgentCore:
                        for c, lim in (pol.get("category_budgets") or {}).items() if lim is not None}
             nxt = sch.next_allowed_start(pol["schedule"], local)
             return {
+                "boot": self.boot_id,
                 "phase": self.phase,
+                "paused": self.paused,
                 "lock_reason": self.lock_reason,
                 "remaining_sec": int(self.remaining_sec),
                 "used_sec": int(self.used_sec),
@@ -344,12 +353,21 @@ class AgentCore:
             }
 
     # ------------------------------------------------------------------ lưu/khôi phục
+    def _override_epoch(self) -> float | None:
+        """Mốc hết giờ mở thêm theo epoch TIN CẬY: đồng hồ monotonic về 0 khi khởi động lại máy nên
+        không lưu thẳng override_until được."""
+        if self.override_until is None:
+            return None
+        left = self.override_until - self.clock._mono()
+        return self.clock.now() + left if left > 0 else None
+
     def snapshot(self) -> dict:
         with self.lock:
             return {"day": self.day, "used_sec": self.used_sec, "used_by_cat": self.used_by_cat,
                     "bonus_min": self.bonus_min, "warned": sorted(self.warned),
                     "parent_lock": self.parent_lock, "parent_lock_by": self.parent_lock_by,
                     "parent_lock_until": self.parent_lock_until,
+                    "override_until": self._override_epoch(),
                     "last_trusted_epoch": self.clock.now(), "last_server_contact": self.last_server_contact,
                     "integrity_flag_day": self.integrity_flag_day}
 
@@ -365,6 +383,10 @@ class AgentCore:
             self.parent_lock_by = snap.get("parent_lock_by", "")
             self.parent_lock_until = snap.get("parent_lock_until")
             self.integrity_flag_day = snap.get("integrity_flag_day")
+            # Ba mẹ vừa mở thêm giờ mà máy khởi động lại => con vẫn được dùng nốt phần còn lại.
+            left = float(snap.get("override_until") or 0) - self.clock.now()
+            if left > 0:
+                self.override_until = self.clock._mono() + left
             today = self.clock.trusted_day()
             if snap.get("day") and snap["day"] >= today:
                 self.day = snap["day"]

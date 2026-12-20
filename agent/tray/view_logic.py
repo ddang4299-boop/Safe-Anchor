@@ -73,6 +73,29 @@ def format_remaining(remaining_sec: int, mode: str = "choi") -> str:
     return s if mode == "mam" else f"còn {s}"
 
 
+def split_remaining(remaining_sec: int) -> tuple[str, str]:
+    """("1 giờ 39 phút", "42 giây") cho đồng hồ đếm ngược. Làm tròn XUỐNG như mọi đồng hồ (format_remaining làm
+    tròn gần nhất nên chỉ dùng trong câu nói); phần giây phải thấy được, nếu không cả phút chữ số đứng im và
+    trẻ tưởng máy không đếm. Dưới 1 phút: chỉ còn số giây."""
+    total = max(0, int(remaining_sec or 0))
+    h, m, s = total // 3600, total % 3600 // 60, total % 60
+    if not h and not m:
+        return f"{s} giây", ""
+    big = f"{h} giờ {m} phút" if h and m else f"{h} giờ" if h else f"{m} phút"
+    return big, f"{s:02d} giây"
+
+
+def pill_time(status: dict) -> tuple[str, str]:
+    """(chữ lớn, chữ nhỏ) trên viên HUD."""
+    phase = status.get("phase")
+    if phase == "locked":
+        return "Tạm nghỉ", f"đến {status['lock_until']}" if status.get("lock_until") else "nghỉ chút nhé"
+    if phase == "grace":
+        return f"{max(0, int(status.get('grace_left', 0) or 0))} giây", "nữa là nghỉ"
+    big, sec = split_remaining(status.get("remaining_sec", 0))
+    return big, "tạm dừng" if status.get("paused") else sec or "còn lại"
+
+
 def mascot_for(kind: str) -> tuple[str, str]:
     """(nhân vật, biểu cảm). Không bao giờ giận dữ: nhắc nhở dùng 'remind'/'sleepy'/'encourage'."""
     return {
@@ -233,16 +256,22 @@ def hero_time(status: dict) -> dict:
     rem = max(0, int(status.get("remaining_sec", 0) or 0))
     used = max(0, int(status.get("used_sec", 0) or 0)) // 60
     quota = max(0, int(status.get("quota_min", 0) or 0))
-    locked = status.get("phase") == "locked"
-    if locked:
+    locked, grace = status.get("phase") == "locked", status.get("phase") == "grace"
+    big, sec = split_remaining(rem)
+    if grace:  # hết giờ: đếm ngược 60 giây để lưu bài (thẻ ân hạn nhường chỗ khi cửa sổ chính đang mở)
+        eyebrow, big, sec = "SẮP NGHỈ RỒI — LƯU BÀI NHÉ", pill_time(status)[0], ""
+    elif locked:
+        big, sec = "Nghỉ ngơi chút nha", ""
         until = status.get("lock_until") or status.get("next_allowed")
         eyebrow = f"TẠM NGHỈ ĐẾN {until}" if until else "MÁY ĐANG TẠM NGHỈ"
+    elif status.get("paused"):  # rảnh > 5 phút: nói rõ là đang dừng, kẻo tưởng đồng hồ hỏng
+        eyebrow = "TẠM DỪNG ĐẾM — CHẠM CHUỘT NHÉ"
     elif quota and rem < (quota - used) * 60 - 60:
         eyebrow = "CÒN LẠI TRONG KHUNG GIỜ NÀY"
     else:
         eyebrow = "CÒN LẠI HÔM NAY"
     return {"locked": locked, "eyebrow": eyebrow,
-            "big": "Nghỉ ngơi chút nha" if locked else format_remaining(rem, "mam"),
+            "big": big, "sec": sec,
             "used": used, "quota": quota, "ratio": min(1.0, used / quota) if quota else 1.0,
             "ratio_text": f"Đã dùng {used} / {quota} phút", "low": not locked and rem <= 600}
 

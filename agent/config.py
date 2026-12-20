@@ -45,15 +45,18 @@ class AgentConfig:
     def resolved_tray_command(self) -> str:
         if self.tray_command:
             return self.tray_command
+        # Gọi bằng ĐƯỜNG DẪN tệp, không dùng "-m agent.tray.app": -m chỉ tìm thấy gói agent khi thư mục làm
+        # việc là thư mục dự án, còn mục Run của Windows chạy từ System32.
         pyw = ROOT / ".venv" / "Scripts" / "pythonw.exe"
-        return f'"{pyw}" -m agent.tray.app'
+        return f'"{pyw}" "{ROOT / "agent" / "tray" / "app.py"}"'
 
     @classmethod
     def load(cls, data_dir: Path) -> "AgentConfig":
         p = Path(data_dir) / "config.json"
         cfg = cls(data_dir=str(data_dir))
         if p.exists():
-            raw = json.loads(p.read_text(encoding="utf-8"))
+            # utf-8-sig: install.ps1 ghi tệp bằng PowerShell 5.1, bản này luôn thêm BOM ở đầu tệp UTF-8
+            raw = json.loads(p.read_text(encoding="utf-8-sig"))
             for k, v in raw.items():
                 if hasattr(cfg, k):
                     setattr(cfg, k, v)

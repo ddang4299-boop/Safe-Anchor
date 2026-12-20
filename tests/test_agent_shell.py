@@ -317,7 +317,8 @@ def test_child_app_window_and_hud(monkeypatch):
     assert w.windowFlags() & A.Qt.FramelessWindowHint           # không còn thanh tiêu đề đen của hệ điều hành
     w._profile = A.DEMO_PROFILE
     w.update_today(A.demo_status(0))
-    assert w.t_big.text() == "1 giờ 40 phút" and w.t_ratio.text() == "Đã dùng 20 / 120 phút"
+    assert w.t_big.text().startswith("1 giờ 40 phút <span") and "00&nbsp;giây" in w.t_big.text()
+    assert w.t_ratio.text() == "Đã dùng 20 / 120 phút"
     assert not w.t_req.isHidden() and "Mẹ đã đồng ý" in w.t_req.text()
     assert w.t_study.text() == "16 phút" and w.t_fun.text() == "0 / 45 phút"
     assert w.t_badge_icon.sparkle and w.t_medal is not None
@@ -338,7 +339,7 @@ def test_child_app_window_and_hud(monkeypatch):
     # viên HUD: rê chuột => mở rộng và hiện 2 nút; rời chuột => thu lại
     pill = A.Pill()
     pill.update_status(A.demo_status(0))
-    assert pill.label.text().endswith("1 giờ 40 phút") and pill.sub.text() == "còn lại"
+    assert pill.label.text() == "1 giờ 40 phút" and pill.sub.text() == "00 giây"
     got = []
     pill.request.connect(lambda: got.append("req"))
     pill.enterEvent(None)
@@ -349,3 +350,335 @@ def test_child_app_window_and_hud(monkeypatch):
     assert not pill.expanded() and not pill.actions.isVisibleTo(pill)
     pill.update_status({**A.demo_status(0, "locked", 0), "lock_until": "16:30"})
     assert pill.sub.text() == "đến 16:30"
+
+
+# ------------------------------------------------------------------ đồng hồ đếm ngược trên máy trẻ
+def test_countdown_text_changes_every_second():
+    assert V.split_remaining(5 * 3600 + 59) == ("5 giờ", "59 giây")
+    assert V.split_remaining(99 * 60 + 42) == ("1 giờ 39 phút", "42 giây")      # làm tròn xuống, không nhảy lên 1 giờ 40
+    assert V.split_remaining(59 * 60 + 5) == ("59 phút", "05 giây")
+    assert V.split_remaining(42) == ("42 giây", "") and V.split_remaining(-3) == ("0 giây", "")
+    st = {"phase": "active", "quota_min": 120, "used_sec": 1200}
+    seen = [V.pill_time({**st, "remaining_sec": r}) for r in range(6000, 5880, -1)]
+    assert len(set(seen)) == 120                                                 # mỗi giây một chữ khác => thấy nó chạy
+    h = V.hero_time({**st, "remaining_sec": 5982})
+    assert (h["big"], h["sec"]) == ("1 giờ 39 phút", "42 giây")
+
+
+def test_countdown_explains_pause_and_grace():
+    st = {"phase": "active", "quota_min": 120, "used_sec": 1200, "remaining_sec": 6000, "paused": True}
+    assert V.pill_time(st) == ("1 giờ 40 phút", "tạm dừng") and "TẠM DỪNG" in V.hero_time(st)["eyebrow"]
+    gr = {**st, "phase": "grace", "paused": False, "remaining_sec": 0, "grace_left": 37}
+    assert V.pill_time(gr) == ("37 giây", "nữa là nghỉ")
+    h = V.hero_time(gr)
+    assert (h["big"], h["sec"], h["locked"], h["low"]) == ("37 giây", "", False, True)
+
+
+def _qt(monkeypatch):
+    import os
+    import pytest
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from agent.tray import app as A
+    monkeypatch.setattr(A, "reduced_motion", lambda: True)
+    return QApplication.instance() or QApplication([]), A
+
+
+def _spin(qa, cond, sec=5.0):
+    import time
+    end = time.monotonic() + sec
+    while time.monotonic() < end and not cond():
+        qa.processEvents()
+        time.sleep(0.01)
+    return cond()
+
+
+class FakeBridge:
+    """Agent giả: mỗi lần hỏi trừ một giây; `down` = agent không trả lời."""
+    demo = False
+
+    def __init__(self, base):
+        self.base, self.n, self.down, self.today_gate = base, 0, False, None
+
+    def status(self):
+        if self.down:
+            return None
+        self.n += 1
+        return {**self.base, "remaining_sec": 6000 - self.n}
+
+    def call(self, op, **kw):
+        if op == "get_today" and self.today_gate is not None:
+            self.today_gate.wait(5)
+        return {"ok": True, "today": {"cats_today": {"education": 7}}}
+
+
+def test_countdown_keeps_running_while_onboarding_is_open(monkeypatch, tmp_path):
+    """Lỗi cũ: cửa sổ giới thiệu chạy exec() ngay trong nhịp hẹn giờ => đồng hồ đứng im tới khi trẻ đóng nó."""
+    qa, A = _qt(monkeypatch)
+    monkeypatch.setattr(A.Path, "home", lambda: tmp_path)
+    b = FakeBridge(A.demo_status(0))
+    t = A.TrayApp(b, show_pill=False)
+    try:
+        assert t.onboarding.isVisible()
+        first = t.pill.sub.text()
+        assert _spin(qa, lambda: b.n >= 4) and t.onboarding.isVisible() and t.pill.sub.text() != first
+        assert not (tmp_path / ".ogk_kids_onboarded").exists()
+        t.onboarding.accept()
+        assert (tmp_path / ".ogk_kids_onboarded").read_text() == "1"
+    finally:
+        t.timer.stop()
+        t.idle_timer.stop()
+        t.tray.hide()
+
+
+def test_tray_never_blocks_on_server_and_admits_disconnect(monkeypatch, tmp_path):
+    """get_today chờ server tới 8 giây: phải chạy ở luồng phụ. Mất agent: không để con số cũ đứng im."""
+    import threading
+    import time
+    qa, A = _qt(monkeypatch)
+    monkeypatch.setattr(A.Path, "home", lambda: tmp_path)
+    (tmp_path / ".ogk_kids_onboarded").write_text("1")
+    b = FakeBridge(A.demo_status(0))
+    b.today_gate = threading.Event()
+    t = A.TrayApp(b, show_pill=False)
+    try:
+        t0 = time.monotonic()
+        t.open_main(1)
+        t.poll()
+        assert time.monotonic() - t0 < 2                             # server treo mà giao diện không treo theo
+        b.today_gate.set()
+        assert _spin(qa, lambda: t.main._today == {"cats_today": {"education": 7}})
+        b.down = True
+        t.poll()
+        assert "giây" in t.main.t_big.text()                         # lỡ một nhịp: chưa báo gì
+        t.poll()
+        t.poll()
+        assert t.pill.label.text() == "Đang kết nối…" and "giây" not in t.main.t_big.text()
+        b.down = False
+        t.poll()
+        assert "giây" in t.main.t_big.text() and t.timer.interval() == t.POLL_MS
+    finally:
+        t.main.hide()
+        t.timer.stop()
+        t.idle_timer.stop()
+        t.tray.hide()
+
+
+def test_ipc_client_gives_up_fast_when_agent_is_down():
+    """Windows mất ~2 giây mới báo cổng loopback đóng => giao diện đứng hình mỗi lần hỏi."""
+    import socket
+    import time
+    import pytest
+    from agent.ipc import IpcClient
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))                                    # giữ cổng nhưng không listen
+        t0 = time.monotonic()
+        with pytest.raises(OSError):
+            IpcClient(None, s.getsockname()[1])._call_tcp({"op": "get_status"})
+        assert time.monotonic() - t0 < 1
+
+
+def test_demo_mode_counts_down(monkeypatch):
+    import time
+    _, A = _qt(monkeypatch)
+    assert A.demo_status(0)["remaining_sec"] == 6000                  # ảnh chụp / test: đứng yên
+    st = A.demo_status(time.monotonic() - 30)
+    assert st["remaining_sec"] in (5969, 5970) and st["used_sec"] + st["remaining_sec"] == 7200
+
+
+def test_bridge_restarts_numbering_when_agent_restarts(monkeypatch):
+    """Agent khởi động lại => thông báo đếm lại từ 1; Tray giữ mốc cũ thì mất cảnh báo 10/5/1."""
+    _, A = _qt(monkeypatch)
+
+    class Agent:
+        boot, notes = "a", [{"seq": n, "kind": "warn"} for n in range(1, 41)]
+
+        def call(self, op, since=0):
+            return {"ok": True, "status": {"boot": self.boot, "notifications": [n for n in self.notes if n["seq"] > since]}}
+    b = A.Bridge(None, 0)
+    b.client = ag = Agent()
+    assert len(b.status()["notifications"]) == 40 and b.since == 40
+    assert b.status()["notifications"] == []
+    ag.boot, ag.notes = "b", [{"seq": 1, "kind": "grace"}]
+    assert [n["kind"] for n in b.status()["notifications"]] == ["grace"] and b.since == 1
+    assert b.status()["notifications"] == []                          # không hiện lại lần hai
+
+
+# ------------------------------------------------------------------ cài đặt, khởi động, dừng
+def test_config_written_by_powershell_51_has_bom(tmp_path):
+    from agent.config import AgentConfig
+    raw = json.dumps({"server_url": "https://10.0.0.5:8443", "enforce": True})
+    (tmp_path / "config.json").write_text(raw, encoding="utf-8-sig")
+    cfg = AgentConfig.load(tmp_path)
+    assert cfg.server_url == "https://10.0.0.5:8443" and cfg.enforce is True
+
+
+def test_tray_starts_by_path_from_any_directory(tmp_path):
+    """Mục Run của Windows chạy từ System32, không phải thư mục dự án."""
+    import subprocess
+    import sys
+    import pytest
+    pytest.importorskip("PySide6")
+    from agent.config import AgentConfig
+    script = ROOT / "agent" / "tray" / "app.py"
+    cmd = AgentConfig().resolved_tray_command()
+    assert str(script) in cmd and " -m " not in cmd
+    r = subprocess.run([sys.executable, str(script), "--help"], cwd=tmp_path, capture_output=True, timeout=60)
+    assert r.returncode == 0, r.stderr.decode(errors="replace")
+    ps1 = (ROOT / "agent" / "install.ps1").read_text(encoding="utf-8-sig")
+    code = "\n".join(ln for ln in ps1.splitlines() if not ln.lstrip().startswith("#"))
+    assert "agent\\tray\\app.py" in code and "-m agent.tray.app" not in code
+
+
+def test_uninstall_undoes_everything_install_does():
+    """Sót một món là máy vẫn hỏng: còn DNS 127.0.0.1 hoặc còn luật chặn cổng 53 đều mất mạng."""
+    from agent import netguard
+    ps1 = (ROOT / "agent" / "uninstall.ps1").read_text(encoding="utf-8-sig")
+    code = "\n".join(ln for ln in ps1.splitlines() if not ln.lstrip().startswith("#"))
+    for key, name, _, _ in netguard.BROWSER_POLICIES:
+        assert f'@("{key}", "{name}")' in code
+    rules = [a for c in netguard.build_firewall_commands(["1.1.1.3"]) for a in c if a.startswith("name=")]
+    assert rules and all(r.startswith("name=OGK-") for r in rules)
+    assert 'Get-NetFirewallRule -DisplayName "OGK-*"' in code and "Remove-NetFirewallRule" in code
+    assert "-ResetServerAddresses" in code and '-Name "OGKKids"' in code
+    # Cấm tự khởi động trước khi dừng, nếu không SCM bật lại dịch vụ sau 5 giây.
+    assert 0 < code.index("start= disabled") < code.index("Stop-Process") < code.index("sc.exe delete OGKAgent")
+
+
+def test_install_asks_first_and_rolls_back():
+    """Bạn cùng nhóm cài nhầm lên máy đang dùng: máy khóa liên tục, không mở được từ dashboard."""
+    ps1 = (ROOT / "agent" / "install.ps1").read_text(encoding="utf-8-sig")
+    code = "\n".join(ln for ln in ps1.splitlines() if not ln.startswith("# "))
+    first_change = code.index("New-Item -ItemType Directory")
+    assert code.index("Read-Host") < first_change and code.index("Get-Service OGKAgent") < first_change
+    # Kênh mở khóa phải thông TRƯỚC khi đổi DNS/firewall; hỏng thì tự gỡ.
+    assert code.index("if (-not $wsOk) { throw") < code.index("Set-DnsClientServerAddress")
+    assert "& $Uninstall" in code[code.index("} catch {"):]
+    # Chuỗi install.ps1 tìm trong agent.log phải đúng là chuỗi agent ghi ra.
+    assert "WebSocket lệnh khẩn đã kết nối" in code
+    assert "WebSocket lệnh khẩn đã kết nối" in (ROOT / "agent" / "ws_client.py").read_text(encoding="utf-8")
+
+
+def test_secrets_saved_by_admin_are_readable_by_service(tmp_path, monkeypatch):
+    """Admin ghép đôi, SYSTEM đọc. Giả lập DPAPI: bí mật phạm vi tài khoản chỉ chính tài khoản đó mở được."""
+    import asyncio
+    from agent import run_agent, sync, winsys
+    from agent.config import AgentConfig
+    from agent.local_cache import LocalCache
+    who = {"name": "admin"}
+
+    def protect(data, machine=False):
+        return f"{'*' if machine else who['name']}|{data.decode()}"
+
+    def unprotect(token):
+        owner, _, value = token.partition("|")
+        if owner not in ("*", who["name"]):
+            raise OSError("Key not valid for use in specified state")
+        return value.encode()
+    monkeypatch.setattr(winsys, "protect", protect)
+    monkeypatch.setattr(winsys, "unprotect", unprotect)
+    service_dir = tmp_path / "OGK"
+    monkeypatch.setattr(run_agent, "default_data_dir", lambda service=False: service_dir if service else tmp_path / "dev")
+
+    async def enroll(self, code):
+        self._store_tokens({"access_token": "A", "refresh_token": "R"})
+        return {"device_id": 1, "child_id": 1, "policy_alg": "ed25519"}
+
+    async def call(self, *a, **k):
+        class R:
+            def json(self):
+                return {}
+        return R()
+    monkeypatch.setattr(sync.ServerClient, "enroll", enroll)
+    monkeypatch.setattr(sync.ServerClient, "call", call)
+
+    def as_service(data_dir):
+        who["name"] = "SYSTEM"
+        cache = LocalCache(data_dir / "agent.db")
+        client = sync.ServerClient(AgentConfig(data_dir=str(data_dir)), cache)
+        ok = client.rewrap_secrets()
+        asyncio.run(client.close())
+        return ok, cache.get("refresh_token")
+
+    assert run_agent.main(["--data-dir", str(service_dir), "enroll", "--code", "X"]) == 0
+    assert as_service(service_dir) == (True, "SYSTEM|R")  # đọc được, và bọc lại để chỉ SYSTEM mở được
+    who["name"] = "admin"
+    assert run_agent.main(["--data-dir", str(tmp_path / "dev"), "enroll", "--code", "X"]) == 0
+    assert as_service(tmp_path / "dev") == (False, "admin|R")  # chạy thử console vẫn giữ phạm vi tài khoản
+
+
+def test_dpapi_machine_scope_flag(monkeypatch):
+    import sys
+    import pytest
+    if sys.platform != "win32":
+        pytest.skip("DPAPI chỉ có trên Windows")
+    import win32crypt
+    from agent import winsys
+    flags, real = [], win32crypt.CryptProtectData
+    monkeypatch.setattr(win32crypt, "CryptProtectData", lambda *a: (flags.append(a[5]), real(*a))[1])
+    assert winsys.unprotect(winsys.protect(b"bi mat", machine=True)) == b"bi mat"
+    assert winsys.unprotect(winsys.protect(b"bi mat")) == b"bi mat"
+    assert flags == [0x4, 0]
+
+
+def _runtime(tmp_path):
+    from agent.config import AgentConfig
+    from agent.runtime import AgentRuntime
+    cfg = AgentConfig(data_dir=str(tmp_path), dns_enabled=False, ipc_tcp_port=0)
+    return AgentRuntime(cfg, service_mode=False)
+
+
+def test_agent_stops_promptly_and_saves_state(tmp_path, monkeypatch):
+    """Lỗi cũ: ws_loop chờ tin nhắn mãi nên dịch vụ treo ở STOP_PENDING sau khi nhận lệnh dừng."""
+    import asyncio
+    import time
+    from agent import runtime as R
+    monkeypatch.setattr(R, "NamedPipeServer", _NoPipe)
+
+    async def go():
+        rt = _runtime(tmp_path)
+
+        async def waits_forever(stop):
+            await asyncio.Event().wait()
+        monkeypatch.setattr(rt, "guard_loop", waits_forever)
+        stop = asyncio.Event()
+        task = asyncio.create_task(rt.run(stop))
+        await asyncio.sleep(0.3)
+        rt.cache.set("core_snapshot", None)
+        t0 = time.monotonic()
+        stop.set()
+        await asyncio.wait_for(task, 10)
+        return time.monotonic() - t0, rt.cache.get("core_snapshot")
+    took, snap = asyncio.run(go())
+    assert took < 5 and snap and snap["day"]
+
+
+def test_agent_crash_in_one_loop_is_not_swallowed(tmp_path, monkeypatch):
+    """Một vòng lặp chết phải làm cả tiến trình thoát với lỗi => Service Recovery khởi động lại."""
+    import asyncio
+    import pytest
+    from agent import runtime as R
+    monkeypatch.setattr(R, "NamedPipeServer", _NoPipe)
+
+    async def go():
+        rt = _runtime(tmp_path)
+
+        async def dies(stop):
+            raise RuntimeError("hỏng")
+        monkeypatch.setattr(rt, "guard_loop", dies)
+        await asyncio.wait_for(rt.run(asyncio.Event()), 10)
+    with pytest.raises(RuntimeError, match="hỏng"):
+        asyncio.run(go())
+
+
+class _NoPipe:
+    """Không mở \\\\.\\pipe\\ogk-agent thật: tên pipe cố định, đụng agent đang chạy trên máy."""
+
+    def __init__(self, dispatcher):
+        pass
+
+    def start(self):
+        pass
+
+    stop = start
