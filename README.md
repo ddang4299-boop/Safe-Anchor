@@ -48,7 +48,7 @@ Mỗi thành phần chạy trong một cửa sổ PowerShell riêng. Để dừn
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Kết quả mong đợi: **148 passed**.
+Kết quả mong đợi: **153 passed**.
 
 ### Tài khoản dùng thử
 
@@ -77,6 +77,8 @@ Kết quả mong đợi: **148 passed**.
 > - **không thay đổi cấu hình DNS của card mạng;**
 > - **không thêm luật firewall;**
 > - **không tắt tiến trình thật.**
+>
+> Muốn quay demo cảnh ứng dụng bị đóng thật, thêm tham số `-CloseBlockedApps`: agent chỉ đóng những ứng dụng phụ huynh đã chặn đích danh (theo tên tệp hoặc SHA-256), không đóng ứng dụng vì hết giờ, không khóa máy, không đổi DNS hay firewall.
 >
 > Nhóm em chọn cách này vì các thao tác trên cần quyền quản trị và tác động trực tiếp tới cấu hình mạng của máy. Nếu agent dừng đột ngột khi đang chạy thử, máy có thể bị mất kết nối Internet.
 >
@@ -129,7 +131,7 @@ agent/        Agent chạy trên máy của trẻ
 server/       FastAPI: models, security, signing (Ed25519/HMAC), access (chống IDOR),
               reports, audit, jobs (xóa dữ liệu sau 90 ngày), routers/{agent_api, auth, dashboard, kid}
 dashboard/    Giao diện web: templates Jinja2 và static (CSS, HTMX, Chart.js, mascot SVG)
-tests/        148 test: kiểm thử đơn vị (DNS, đồng hồ, lịch, SHA-256, chữ ký...) và kiểm thử tích hợp (proxy, server)
+tests/        153 test: kiểm thử đơn vị (DNS, đồng hồ, lịch, SHA-256, chữ ký...) và kiểm thử tích hợp (proxy, server)
 tools/        Script đo hiệu năng (measure_dns, measure_resources, measure_policy_latency) và các công cụ hỗ trợ
 data/         categories.csv (237 tên miền, 6 nhóm), test_domains.csv (bộ tên miền kiểm thử)
 docs/         DECISIONS, PRIVACY, THREATMODEL, AI_USAGE

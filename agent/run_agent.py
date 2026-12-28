@@ -67,6 +67,9 @@ def cmd_run(args) -> int:
         cfg.dns_enabled = False
     if args.enforce:
         cfg.enforce = True
+    if args.close_listed_apps:
+        cfg.close_listed_apps = True
+        logging.warning("close_listed_apps=True: sẽ đóng các ứng dụng bị chặn theo tên tệp / SHA-256 trong chính sách.")
     if cfg.enforce:
         logging.warning("enforce=True: MÁY NÀY SẼ BỊ KHÓA THẬT khi hết giờ. Tắt: Ctrl+C; không kịp thì khởi động lại máy.")
     if args.upstream:
@@ -130,6 +133,8 @@ def main(argv=None) -> int:
     r.add_argument("--dns-port", type=int, default=None)
     r.add_argument("--no-dns", action="store_true")
     r.add_argument("--enforce", action="store_true")
+    r.add_argument("--close-listed-apps", action="store_true",
+                   help="chỉ đóng ứng dụng bị chặn đích danh (tên/SHA-256); không khóa máy, không đụng mạng")
     r.add_argument("--upstream", action="append", help="DNS upstream (lặp lại được)")
     sub.add_parser("status")
     sub.add_parser("netguard-plan")

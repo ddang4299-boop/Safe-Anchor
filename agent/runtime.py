@@ -38,6 +38,12 @@ log = logging.getLogger("ogk.runtime")
 
 DOMAIN_EVENT_INTERVAL = 600  # mỗi tên miền chỉ ghi 1 sự kiện domain_query / 10 phút (tối thiểu hóa dữ liệu)
 TOAST_INTERVAL = 30  # mỗi tên miền chỉ hiện toast "chưa mở" tối đa 1 lần / 30 giây
+
+
+def may_close(cfg, why: str) -> bool:
+    """Có được đóng ứng dụng bị chặn không. enforce: mọi lý do. close_listed_apps (quay demo): chỉ ứng dụng
+    phụ huynh liệt kê đích danh (tên tệp / SHA-256) — không đóng vì hết giờ của một nhóm."""
+    return bool(cfg.enforce or (cfg.close_listed_apps and why in ("sha256", "name")))
 STOP_TIMEOUT = 8  # giây chờ các vòng lặp dọn dẹp khi dừng (SCM chờ dịch vụ khoảng 20–30 giây)
 RELOCK_AFTER = 30  # đang LOCKED mà trẻ mở khóa màn hình: cho 30 giây đọc giải thích / xin thêm giờ rồi khóa lại
 
@@ -251,7 +257,7 @@ class AgentRuntime:
                 for name, dur in res.stopped:
                     self.queue_event("app_stop", name, dur)
                 for p, why, cat in res.to_kill:
-                    killed = app_control.kill_process(p.pid, self.apps.own_pids) if self.cfg.enforce else False
+                    killed = app_control.kill_process(p.pid, self.apps.own_pids) if may_close(self.cfg, why) else False
                     key = f"app:{p.name.lower()}"
                     now = time.monotonic()
                     if now - self._toast_last.get(key, -1e9) >= TOAST_INTERVAL:

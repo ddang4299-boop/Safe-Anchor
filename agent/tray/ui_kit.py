@@ -1,27 +1,22 @@
 """
 agent/tray/ui_kit.py — Khối giao diện VẼ TAY cho Tray (PySide6): bóng mềm nhiều lớp, thẻ bo góc, cửa sổ không
-viền hệ điều hành (thanh tiêu đề tích hợp), mục điều hướng có biểu tượng màu, kính mờ cho viên HUD.
+viền hệ điều hành (thanh tiêu đề tích hợp), mục điều hướng có biểu tượng màu.
 
 Vì sao vẽ tay thay vì QGraphicsDropShadowEffect: hiệu ứng đó lọc lại TOÀN BỘ widget (kể cả mascot 3D đang chạy
 bên trong) ở MỖI khung hình. Ở đây bóng được làm mờ MỘT LẦN thành một ảnh nhỏ rồi "cắt 9 mảnh" (nine-slice, như
 border-image của CSS) kéo giãn theo cỡ thẻ; trang chứa thẻ vẽ bóng PHÍA SAU thẻ nên bóng loang được ra khe giữa
 các thẻ mà thẻ không phải chừa lề.
-
-Kính mờ (HUD): làm mờ phần nền phía sau bằng DWM của Windows (SetWindowCompositionAttribute) — KHÔNG chụp màn
-hình, KHÔNG ẩn cửa sổ khỏi ảnh chụp. Tắt "Transparency effects" trong Windows hoặc chạy offscreen => dùng nền trắng
-mờ đục (vẫn đẹp, chỉ không nhòe nền).
 """
 from __future__ import annotations
 
 import math
 import os
-import sys
 from functools import lru_cache
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QGuiApplication, QIcon, QImage, QLinearGradient, QPainter,
-                           QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient, QRegion)
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QIcon, QImage, QLinearGradient, QPainter,
+                           QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsScene,
                                QHBoxLayout, QLabel, QVBoxLayout, QWidget)
@@ -495,57 +490,6 @@ class ShellMixin:
     def leaveEvent(self, e):
         self.unsetCursor()
         super().leaveEvent(e)
-
-
-# ============================================================================ kính mờ (HUD)
-def transparency_enabled() -> bool:
-    """Windows Settings > Personalization > Colors > Transparency effects (HKCU ...\\Personalize\\EnableTransparency)."""
-    if sys.platform != "win32":
-        return False
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
-            return bool(winreg.QueryValueEx(k, "EnableTransparency")[0])
-    except OSError:
-        return True
-
-
-def enable_blur_behind(w: QWidget) -> bool:
-    """Bật làm mờ nền phía sau cửa sổ bằng DWM (ACCENT_ENABLE_BLURBEHIND). Chỉ là hiệu ứng hiển thị của chính
-    cửa sổ này: không đọc/chụp nội dung màn hình. Trả False nếu không hỗ trợ / bị tắt => nền trắng mờ đục."""
-    if sys.platform != "win32" or QGuiApplication.platformName() != "windows":
-        return False
-    if os.environ.get("OGK_HUD_BLUR", "1") == "0" or not transparency_enabled():
-        return False
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        class AccentPolicy(ctypes.Structure):
-            _fields_ = [("AccentState", ctypes.c_int), ("AccentFlags", ctypes.c_int),
-                        ("GradientColor", ctypes.c_uint), ("AnimationId", ctypes.c_int)]
-
-        class WinCompAttrData(ctypes.Structure):
-            _fields_ = [("Attribute", ctypes.c_int), ("Data", ctypes.c_void_p), ("SizeOfData", ctypes.c_size_t)]
-
-        accent = AccentPolicy(3, 0, 0, 0)                                  # 3 = ACCENT_ENABLE_BLURBEHIND
-        data = WinCompAttrData(19, ctypes.cast(ctypes.pointer(accent), ctypes.c_void_p), ctypes.sizeof(accent))  # 19 = WCA_ACCENT_POLICY
-        fn = ctypes.windll.user32.SetWindowCompositionAttribute
-        fn.argtypes = [wintypes.HWND, ctypes.POINTER(WinCompAttrData)]
-        fn.restype = wintypes.BOOL
-        return bool(fn(int(w.winId()), ctypes.byref(data)))
-    except Exception:
-        return False
-
-
-def pill_region(r: QRectF, rad: float) -> QRegion:
-    """Vùng hình viên thuốc / bo góc cho setMask (giới hạn vùng kính mờ đúng theo hình viên)."""
-    x, y, w, h = round(r.left()), round(r.top()), round(r.width()), round(r.height())
-    d = min(round(rad * 2), w, h)
-    reg = QRegion(x + d // 2, y, w - d, h).united(QRegion(x, y + d // 2, w, h - d))
-    for cx, cy in ((x, y), (x + w - d, y), (x, y + h - d), (x + w - d, y + h - d)):
-        reg = reg.united(QRegion(cx, cy, d, d, QRegion.Ellipse))
-    return reg
 
 
 class Legend(QWidget):

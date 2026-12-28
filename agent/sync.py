@@ -175,7 +175,10 @@ class SyncLoop:
         t1 = clock._mono()
         data = r.json()
         skew = clock.sync_cristian(float(data["server_time"]), t0, t1)  # Cristian: + RTT/2
-        if abs(skew) > SKEW_WARN_SEC:
+        if clock.rejected_back_sec:
+            log.warning("Giờ server lùi %.0f giây so với giờ tin cậy — bỏ qua, giờ tin cậy không đi lùi",
+                        clock.rejected_back_sec)
+        elif abs(skew) > SKEW_WARN_SEC:
             log.info("Giờ máy lệch giờ server %.0f giây (đếm giờ vẫn đúng nhờ đồng hồ tin cậy)", skew)
         core.server_contact()
         if int(data.get("policy_version", 0)) != int(core.policy.get("version", 0)):

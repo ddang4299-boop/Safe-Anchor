@@ -11,6 +11,7 @@ CSRF token (HMAC theo phiên) trong header X-CSRF-Token là lớp thứ hai.
 """
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -59,8 +60,33 @@ def _hhmm(ts, offset=420) -> str:
 CATEGORY_PARENT = {"education": "Giáo dục", "entertainment": "Giải trí", "social": "Mạng xã hội",
                    "games": "Trò chơi", "inappropriate": "Không phù hợp lứa tuổi", "uncategorized": "Chưa phân loại"}
 
+def _span(sec: float) -> str:
+    sec = abs(int(sec))
+    h, m = divmod(sec // 60, 60)
+    return f"{h} giờ" + (f" {m} phút" if m else "") if h else f"{max(m, 1)} phút"
+
+
+def alert_text(kind: str, detail_json: str | None = None) -> str:
+    """Cảnh báo toàn vẹn bằng lời cho phụ huynh (mã kỹ thuật vẫn hiện kèm, chữ nhỏ)."""
+    try:
+        d = json.loads(detail_json or "{}")
+    except ValueError:
+        d = {}
+    if kind == "clock_jump":
+        delta = float(d.get("delta_sec") or 0)
+        if not delta:
+            return "Đồng hồ máy bị chỉnh tay"
+        return f"Đồng hồ máy bị chỉnh {'lùi' if delta < 0 else 'tới'} {_span(delta)} — giờ dùng máy vẫn đếm đúng"
+    return {"policy_rejected": "Máy nhận một chính sách sai chữ ký số — agent đã từ chối",
+            "policy_cache_tampered": "Tệp chính sách lưu trên máy bị sửa — agent đã bỏ qua",
+            "dns_changed": "Cài đặt DNS của máy bị đổi",
+            "dns_udp_restarted": "Bộ lọc DNS vừa tự khởi động lại",
+            "tray_unavailable": "Ứng dụng SafeAnchor Kids không chạy trên máy của con"}.get(kind, kind)
+
+
 templates.env.filters.update(mins=_mins, hm=_hm, when=when_text, cat_vi=lambda c: CATEGORY_VI.get(c, c), hhmm=_hhmm,
-                             cat_label=lambda c: CATEGORY_PARENT.get(c, c), app_name=app_display)
+                             cat_label=lambda c: CATEGORY_PARENT.get(c, c), app_name=app_display,
+                             alert_text=alert_text)
 
 
 def asset(path: str) -> str:

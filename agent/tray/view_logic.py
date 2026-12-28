@@ -178,7 +178,8 @@ def block_screen(status: dict, notification: dict | None = None) -> BlockScreen 
     if notification and notification.get("kind") == "blocked_app":
         app = notification.get("app", "Ứng dụng")
         return BlockScreen("khien", "encourage",
-                           what=f"{app} vừa được đóng lại.",
+                           # killed=False: chế độ thử (không enforce) chỉ báo, không đóng => đừng nói "đã đóng"
+                           what=f"{app} vừa được đóng lại." if notification.get("killed", True) else f"{app} chưa được phép mở.",
                            why=M.render("blocked_app", profile, mode, ung_dung=app),
                            next_steps=["Chọn một trò học tập", "Vẽ tranh hoặc đọc sách", f"Nhắn {call} hỏi thêm"],
                            can_request=False)

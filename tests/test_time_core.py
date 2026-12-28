@@ -116,6 +116,31 @@ def test_clock_forward_to_tomorrow_does_not_reset_day_when_synced():
     assert core.day == "2026-11-18" and core.used_sec >= 300
 
 
+def test_rollback_on_same_machine_server_does_not_extend_schedule():
+    """Demo: server chạy chung máy với agent, nên lùi giờ Windows thì 'giờ server' cũng lùi theo."""
+    sched = sch.make_schedule({d: [("00:00", "04:00"), ("06:00", "24:00")] for d in range(7)})
+    fc, core = make_core(vn(2026, 12, 29, 2, 50), quota=300, schedule=sched)
+    run(fc, core, 5)
+    before = core.remaining_sec
+    fc.set_wall_offset(-3600)  # trẻ lùi đồng hồ 1 giờ
+    core.clock.sync_cristian(fc.wall(), fc.mono(), fc.mono())  # heartbeat: server trả giờ cũng đã bị lùi
+    run(fc, core, 5)
+    assert core.clock.rejected_back_sec > 3500
+    assert core.clock.local_datetime().hour == 2
+    assert abs(core.remaining_sec - (before - 5)) < 2  # vẫn đếm tới 04:00 thật, không được thêm 1 giờ
+    fc.set_wall_offset(+3600)  # trả lại giờ tự động: server khớp giờ tin cậy => nhận lại bình thường
+    core.clock.sync_cristian(fc.wall(), fc.mono(), fc.mono())
+    assert core.clock.rejected_back_sec == 0.0
+
+
+def test_server_time_ahead_is_still_accepted():
+    fc = FakeClock(vn(2026, 11, 18))
+    clock = TrustedClock(mono=fc.mono, wall=fc.wall)
+    clock.sync_cristian(5000.0, fc.mono(), fc.mono())
+    clock.sync_cristian(9000.0, fc.mono(), fc.mono())  # vd. máy vừa ngủ dậy: giờ thật nhảy tới
+    assert abs(clock.now() - 9000.0) < 1e-6
+
+
 def test_cristian_sync_uses_half_rtt():
     fc = FakeClock(vn(2026, 11, 18))
     clock = TrustedClock(mono=fc.mono, wall=fc.wall)

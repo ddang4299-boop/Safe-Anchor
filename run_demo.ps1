@@ -2,9 +2,11 @@
 #   powershell -ExecutionPolicy Bypass -File .\run_demo.ps1            # reset dữ liệu mẫu + chạy tất cả
 #   powershell -ExecutionPolicy Bypass -File .\run_demo.ps1 -NoReset   # giữ dữ liệu cũ
 #   ... -DnsPort 15353   # nếu cổng 53 đang bận
+#   ... -CloseBlockedApps   # quay demo: đóng thật ứng dụng bị chặn theo tên tệp / SHA-256 (chỉ những ứng dụng
+#                           # phụ huynh liệt kê; không khóa máy, không đổi DNS hay firewall)
 # Lần chạy đầu tự tạo .venv và cài thư viện (cần Python 3.11+ trong PATH).
 # Mở 3 cửa sổ: (1) server, (2) agent, (3) SafeAnchor Kids (Tray). Trình duyệt mở dashboard.
-param([switch]$NoReset, [int]$DnsPort = 53)
+param([switch]$NoReset, [int]$DnsPort = 53, [switch]$CloseBlockedApps)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $env:PYTHONIOENCODING = "utf-8"
@@ -44,9 +46,10 @@ if (-not (Test-Path (Join-Path $PSScriptRoot ".ogk_agent\agent.db"))) {
   & $Py -m agent.run_agent enroll --code $code --server http://127.0.0.1:8000
 }
 
-Write-Host "== (2) Khởi động agent (DNS 127.0.0.1:$DnsPort, enforce=False) =="
+$closeArg = if ($CloseBlockedApps) { " --close-listed-apps" } else { "" }
+Write-Host "== (2) Khởi động agent (DNS 127.0.0.1:$DnsPort, enforce=False$(if ($CloseBlockedApps) { ', đóng ứng dụng bị chặn đích danh' })) =="
 Start-Process powershell -WorkingDirectory $PSScriptRoot -ArgumentList "-NoExit", "-Command",
-  "`$host.UI.RawUI.WindowTitle='SafeAnchor Agent'; `$env:PYTHONIOENCODING='utf-8'; & '$Py' -m agent.run_agent run --dns-port $DnsPort"
+  "`$host.UI.RawUI.WindowTitle='SafeAnchor Agent'; `$env:PYTHONIOENCODING='utf-8'; & '$Py' -m agent.run_agent run --dns-port $DnsPort$closeArg"
 Start-Sleep -Seconds 3
 
 Write-Host "== (3) Mở SafeAnchor (Tray của trẻ) =="

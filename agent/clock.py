@@ -50,6 +50,7 @@ class TrustedClock:
         self._anchor_server: float | None = None  # epoch server tại điểm neo
         self._anchor_mono: float | None = None
         self.last_rtt: float | None = None
+        self.rejected_back_sec = 0.0  # >0: lần đồng hồ server gần nhất lùi bất thường, đã bỏ qua
         self._baseline = self._wall() - self._mono()  # (wall - mono) tham chiếu
         # Mốc chặn dưới khi khởi động lại mà chưa có mạng (lưu xuống đĩa định kỳ).
         self._floor_epoch: float = 0.0
@@ -59,7 +60,18 @@ class TrustedClock:
         """Neo đồng hồ theo phản hồi server. Trả độ lệch (wall - trusted) để báo cáo."""
         rtt = max(0.0, t1_mono - t0_mono)
         self.last_rtt = rtt
-        self._anchor_server = server_time + rtt / 2.0
+        new_anchor = server_time + rtt / 2.0
+        if self._anchor_server is not None:
+            # Giờ tin cậy KHÔNG BAO GIỜ đi lùi. Đồng hồ đơn điệu không chạy nhanh hơn giờ thật, nên giờ server
+            # thấp hơn dự đoán quá 60 giây chỉ có thể do đồng hồ của server bị chỉnh — ví dụ server và agent chạy
+            # chung một máy (demo) và trẻ lùi giờ Windows. Giữ neo cũ. Ngược lại, giờ server TỚI trước dự đoán thì
+            # vẫn nhận: máy ngủ (sleep) có thể làm đồng hồ đơn điệu dừng, thức dậy giờ thật nhảy tới là hợp lệ.
+            expected = self._anchor_server + (t1_mono - self._anchor_mono)
+            if new_anchor < expected - JUMP_THRESHOLD_SEC:
+                self.rejected_back_sec = expected - new_anchor
+                return self.skew()
+        self.rejected_back_sec = 0.0
+        self._anchor_server = new_anchor
         self._anchor_mono = t1_mono
         return self.skew()
 

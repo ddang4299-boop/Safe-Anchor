@@ -682,3 +682,21 @@ class _NoPipe:
         pass
 
     stop = start
+
+
+def test_blocked_app_screen_says_closed_only_when_it_was():
+    """Chế độ thử (không enforce) không đóng ứng dụng => không được báo "đã đóng" trong khi cửa sổ vẫn mở."""
+    st = {"phase": "active", "profile": {"nickname": "Bin", "age_mode": "mam"}}
+    shut = V.block_screen(st, {"kind": "blocked_app", "app": "game.exe", "killed": True})
+    shown = V.block_screen(st, {"kind": "blocked_app", "app": "game.exe", "killed": False})
+    assert "đóng lại" in shut.what and "đóng" not in shown.what and "game.exe" in shown.what
+
+
+def test_demo_closes_only_apps_listed_by_name_or_hash():
+    from agent.config import AgentConfig
+    from agent.runtime import may_close
+    demo = AgentConfig(close_listed_apps=True)
+    assert may_close(demo, "sha256") and may_close(demo, "name")
+    assert not may_close(demo, "budget")                       # hết giờ trò chơi: demo chỉ báo, không đóng
+    assert not may_close(AgentConfig(), "sha256")              # mặc định: không đóng gì
+    assert may_close(AgentConfig(enforce=True), "budget")      # bản cài thật: đóng như cũ

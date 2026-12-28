@@ -34,6 +34,9 @@ class AgentConfig:
     ca_file: str | None = None  # CA phòng lab: chỉ tin CA này (ghim CA)
     pin_sha256: str | None = None  # SHA-256 chứng chỉ server (ghim lá)
     enforce: bool = False  # True: thật sự kết thúc tiến trình + khóa phiên (dịch vụ thật bật True)
+    # Chế độ thử để quay demo: đóng CHỈ những ứng dụng phụ huynh liệt kê đích danh (tên tệp / SHA-256).
+    # Không đóng theo nhóm hay khi hết giờ, không khóa phiên, không đụng mạng — enforce=True mới làm các việc đó.
+    close_listed_apps: bool = False
     manage_network: bool = False  # True: ép DNS card mạng = 127.0.0.1, luật firewall, policy trình duyệt
     ipc_tcp_port: int = 47653  # kênh IPC dự phòng 127.0.0.1 (có token)
     app_scan_sec: float = 2.0

@@ -1,7 +1,7 @@
 {# Báo cáo 7 ngày trên TRANG CỦA TRẺ (audience="kid"). Dashboard phụ huynh (SafeAnchor) dùng các macro
    statbar / cat_explorer / usage_section trong _macros.html — nhánh audience="parent" ở đây còn giữ cho tương thích.
    Cùng nguồn reports.child_report() => trẻ thấy đúng những gì ba mẹ thấy (NT5), chỉ khác câu chữ và "lớp da".
-   Riêng trang của trẻ KHÔNG hiện "số lần bị chặn" (OGK_PROMPT_BUILD.md: không đếm lỗi trên màn hình của trẻ);
+   Riêng trang của trẻ KHÔNG hiện "số lần bị chặn" (nguyên tắc thiết kế: không đếm lỗi trên màn hình của trẻ);
    trang trẻ không tải JavaScript nên luôn dùng biểu đồ CSS. #}
 {% from "_icons.html" import icon %}
 {% from "_macros.html" import bars, toplist, ranklist, chart %}

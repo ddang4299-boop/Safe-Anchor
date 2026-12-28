@@ -616,7 +616,8 @@ class ChatList(QWidget):
 
 # ======================================================================== viên HUD nổi (kính mờ)
 class Pill(QWidget):
-    """Viên thời gian nổi ở góc trên màn hình: kính mờ (DWM blur-behind nếu Windows cho phép), viền sáng mảnh;
+    """Viên thời gian nổi ở góc trên màn hình: nền trắng đục, bóng mềm vẽ tay, viền sáng mảnh. Không dùng kính mờ
+    của Windows vì DWM làm mờ cả khung cửa sổ chữ nhật quanh viên (thành một mảng tối nhòe), không chỉ hình viên;
     rê chuột => viên mở rộng nhẹ, hiện nút "Mở SafeAnchor" và "Xin thêm giờ"; kéo để đổi chỗ; bấm để mở."""
     clicked = Signal()
     request = Signal()
@@ -628,7 +629,7 @@ class Pill(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setFixedSize(self.W, self.H)
         self.setWindowTitle("SafeAnchor — thời gian còn lại")
-        self.glass, self._glass_tried, self.t = False, False, 0.0
+        self.t = 0.0
         bw = self.W - 2 * self.PX
         self.icon = Mascot("tictac", "happy", 56)
         self.icon.setParent(self)
@@ -671,33 +672,20 @@ class Pill(QWidget):
         self._drag: QPoint | None = None
         self._moved = False
 
-    # ---- kính mờ + hình viên ----
+    # ---- hình viên ----
     def body_rect(self) -> QRectF:
         return QRectF(self.PX, self.TOP, self.W - 2 * self.PX, self.SMALL + (self.BIG - self.SMALL) * self.t)
-
-    def showEvent(self, e):
-        if not self._glass_tried:
-            self._glass_tried = True
-            self.glass = K.enable_blur_behind(self)
-        self._sync_mask()
-        super().showEvent(e)
-
-    def _sync_mask(self):
-        if self.glass:  # vùng kính mờ = đúng hình viên (DWM làm mờ cả khung cửa sổ nếu không giới hạn)
-            self.setMask(K.pill_region(self.body_rect(), self.SMALL / 2))
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         r = self.body_rect()
         rad = self.SMALL / 2
-        if not self.glass:
-            K.draw_shadow(p, r, rad, ((10, 26, -6, (79, 70, 229, 48)), (2, 6, 0, (30, 27, 75, 20))), self.devicePixelRatioF())
+        K.draw_shadow(p, r, rad, ((10, 26, -6, (79, 70, 229, 48)), (2, 6, 0, (30, 27, 75, 20))), self.devicePixelRatioF())
         path = K.rounded(r, rad)
         g = QLinearGradient(r.topLeft(), r.bottomLeft())
-        a = (150, 120) if self.glass else (244, 232)
-        g.setColorAt(0, QColor(255, 255, 255, a[0]))
-        g.setColorAt(1, QColor(245, 243, 255, a[1]))
+        g.setColorAt(0, QColor(255, 255, 255, 244))
+        g.setColorAt(1, QColor(245, 243, 255, 232))
         p.fillPath(path, g)
         p.setPen(QPen(QColor(99, 102, 241, 34), 1))
         p.drawPath(K.rounded(r.adjusted(0.5, 0.5, -0.5, -0.5), rad - 0.5))
@@ -719,7 +707,6 @@ class Pill(QWidget):
         self.t = float(v)
         self.actions.setVisible(self.t > 0.35)
         self.fade.setOpacity(max(0.0, min(1.0, (self.t - 0.35) / 0.65)))
-        self._sync_mask()
         self.update()
 
     def expanded(self) -> bool:

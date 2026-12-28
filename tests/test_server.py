@@ -433,6 +433,14 @@ def test_clock_alert_banner_counts_only_clock_jumps(client):
     page = client.get(f"/children/{cid}").text
     assert "Có 1 cảnh báo đồng hồ" in page
     assert "dns_udp_restarted" in page  # vẫn hiện trong danh sách cảnh báo toàn vẹn
+    assert "Bộ lọc DNS vừa tự khởi động lại" in page  # kèm lời giải thích cho phụ huynh
+
+
+def test_alert_text_reads_clock_jump_in_words():
+    from server.web import alert_text
+    assert alert_text("clock_jump", '{"kind": "clock_jump", "delta_sec": -10800}').startswith("Đồng hồ máy bị chỉnh lùi 3 giờ")
+    assert "tới 1 giờ 30 phút" in alert_text("clock_jump", '{"delta_sec": 5400}')
+    assert alert_text("la_lam", None) == "la_lam"
 
 
 def test_child_page_title_is_clean(client):
